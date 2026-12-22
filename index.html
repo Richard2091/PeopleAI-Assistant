@@ -1,53 +1,95 @@
-<!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>人民的AI · 桌面助手</title>
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>人民的AI · 桌面助手</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#182740;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}
-main{max-width:990px;margin:auto;padding:32px 22px}header,.line{display:flex;align-items:center;justify-content:space-between;gap:10px}header div{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:bold}
-article,section{background:white;border:1px solid #dce3ee;border-radius:22px;padding:26px;box-shadow:0 6px 24px #12244005}
-.grid{display:grid;grid-template-columns:1.45fr 1fr;gap:18px;margin:22px 0}
-aside{display:grid;gap:18px}h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:19px}p,small{color:#53647e}p{margin:8px 0 18px}small{font-size:13px}
-label{display:block;font-weight:600;margin:16px 0 6px}
-input,button{font:inherit;border-radius:10px;padding:11px 14px}
-input{width:100%;border:1px solid #cdd8e8;background:#f9fbff;color:#1b3059}input:focus{outline:2px solid #6172e9}
-button{font-weight:600;border:0;background:#e9efff;color:#364fc7;cursor:pointer}
-button:hover{filter:brightness(.96)}button:disabled{opacity:.6;cursor:wait}.primary{background:#4357d8;color:white;flex:1}
-a{color:#374fca;text-underline-offset:3px}article .line{margin:22px 0 12px}
-output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;background:#e2f4ec;color:#125b44;border-radius:14px;padding:16px 21px}
-output.bad{background:#ffebdf;color:#8b3e18}footer{margin:14px 0;color:#53647e;font-size:13px}
-@media(max-width:760px){.grid{grid-template-columns:1fr}main{padding:18px 12px}article,section{padding:18px}header div{font-size:16px}}
+*{box-sizing:border-box}body{margin:0;background:#f6f8f8;color:#142f30;font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:620px;margin:auto;padding:26px 32px;background:radial-gradient(ellipse 74% 245px at 50% 135px,#d9f6ef 0%,#eff9f6 60%,transparent 100%);min-height:100vh}
+header,header div,.row,footer,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header div{font-weight:650;font-size:17px;letter-spacing:-.3px}img{border-radius:12px}small,footer,p,.row span{color:#617675}p{margin:0}small,footer{font-size:12px}
+button{font:inherit;cursor:pointer;background:none;border:none;color:#20695f;transition:background .15s,color .15s;padding:8px 10px;border-radius:10px}button:hover{background:#e0f2ed}button:focus-visible,input:focus-visible{outline:3px solid #5cb6a4;outline-offset:3px}button:disabled{opacity:.55;cursor:wait}button svg{vertical-align:-4px;margin-right:5px}
+.hero{text-align:center;padding:30px 0 26px}.link{display:flex;align-items:center;justify-content:center;margin:0 auto 16px;height:86px;position:relative}
+.tile{width:76px;height:76px;border:1px solid white;display:grid;place-items:center;border-radius:24px;background:linear-gradient(150deg,#fff,#f1f9f8);box-shadow:0 10px 22px #215e5420,0 2px 3px #285a5015,inset 0 -2px 3px #31604f0b;transform:rotate(-7deg)}
+.tile:last-child{transform:rotate(7deg);color:#147d70}.join{margin:0 -5px;z-index:1;display:grid;place-items:center;width:35px;height:35px;background:#087a69;color:white;border-radius:50%;border:3px solid #eafaf6;box-shadow:0 4px 9px #036b5530}
+h1{font-size:27px;line-height:1.35;margin:0 0 8px;font-weight:650;letter-spacing:-.8px}.hero p{padding:0 6px;min-height:23px}
+.card{background:#fff;border:1px solid #e2ebe8;border-radius:21px;box-shadow:0 6px 20px #113b3406;padding:8px 22px 20px}.row{min-height:51px;border-bottom:1px solid #edf1f0}.row:last-of-type{border:none}.row strong{font-size:13px;font-weight:550;overflow-wrap:anywhere;text-align:right}.pill{display:inline-flex;align-items:center;gap:7px;color:#06715e;background:#e8f7f1;font-size:12px;padding:4px 11px;border-radius:30px}.pill:before{content:"";width:6px;height:6px;background:#0a9677;border-radius:50%}
+.primary{background:#087866;color:white;box-shadow:0 4px 8px #06634b15,inset 0 1px 0 #ffffff30;width:100%;padding:13px 12px;font-weight:600;letter-spacing:.4px;border-radius:13px;font-size:15px;margin-top:14px}.primary:hover{background:#056656}.note{display:flex;align-items:center;justify-content:center;gap:6px;margin:17px 0 24px}.note svg{flex:none}
+footer{border-top:1px solid #dfe8e5;padding-top:11px}.actions{justify-content:flex-start;gap:4px}footer button{font-size:13px;color:#446b66}#result{font-size:13px;text-align:center;color:#056756;background:#e5f4ef;padding:10px;border-radius:12px;margin:10px 0;white-space:pre-line}#result.bad{background:#fff0e7;color:#933a19}#result:empty,[hidden]{display:none!important}
+label{display:block;color:#466661;font-size:13px;margin-top:12px}input{border:1px solid #c9dbd7;border-radius:9px;font:inherit;width:100%;padding:9px 11px;margin-top:4px}#extra{padding:14px 20px;border:1px solid #e0eae7;border-radius:16px;background:white}#extra p{font-size:13px}#extra .actions{margin-top:9px}
+@media(max-width:470px),(max-height:540px){main{padding:15px}.hero{padding:16px 0}.link{height:66px;transform:scale(.8);margin-bottom:9px}.row{min-height:45px}.card{padding:5px 15px 14px}h1{font-size:23px}.note{margin:12px 0}}
 </style>
 <main>
-<header><div><img alt="" width="44" height="44" src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNvZGV4PC90aXRsZT48cGF0aCBkPSJNMTkuNTAzIDBINC40OTZBNC40OTYgNC40OTYgMCAwMDAgNC40OTZ2MTUuMDA3QTQuNDk2IDQuNDk2IDAgMDA0LjQ5NiAyNGgxNS4wMDdBNC40OTYgNC40OTYgMCAwMDI0IDE5LjUwM1Y0LjQ5NkE0LjQ5NiA0LjQ5NiAwIDAwMTkuNTAzIDB6IiBmaWxsPSIjZmZmIj48L3BhdGg+PHBhdGggZD0iTTkuMDY0IDMuMzQ0YTQuNTc4IDQuNTc4IDAgMDEyLjI4NS0uMzEyYzEgLjExNSAxLjg5MS41NCAyLjY3MyAxLjI3NS4wMS4wMS4wMjQuMDE3LjAzNy4wMjFhLjA5LjA5IDAgMDAuMDQzIDAgNC41NSA0LjU1IDAgMDEzLjA0Ni4yNzVsLjA0Ny4wMjIuMTE2LjA1N2E0LjU4MSA0LjU4MSAwIDAxMi4xODggMi4zOTljLjIwOS41MS4zMTMgMS4wNDEuMzE1IDEuNTk1YTQuMjQgNC4yNCAwIDAxLS4xMzQgMS4yMjMuMTIzLjEyMyAwIDAwLjAzLjExNWMuNTk0LjYwNy45ODggMS4zMyAxLjE4MyAyLjE3LjI4OSAxLjQyNS0uMDA3IDIuNzEtLjg4NyAzLjg1NGwtLjEzNi4xNjZhNC41NDggNC41NDggMCAwMS0yLjIwMSAxLjM4OC4xMjMuMTIzIDAgMDAtLjA4MS4wNzZjLS4xOTEuNTUxLS4zODMgMS4wMjMtLjc0IDEuNDk0LS45IDEuMTg3LTIuMjIyIDEuODQ2LTMuNzExIDEuODM4LTEuMTg3LS4wMDYtMi4yMzktLjQ0LTMuMTU3LTEuMzAyYS4xMDcuMTA3IDAgMDAtLjEwNS0uMDI0Yy0uMzg4LjEyNS0uNzguMTQzLTEuMjA0LjEzOGE0LjQ0MSA0LjQ0MSAwIDAxLTEuOTQ1LS40NjYgNC41NDQgNC41NDQgMCAwMS0xLjYxLTEuMzM1Yy0uMTUyLS4yMDItLjMwMy0uMzkyLS40MTQtLjYxN2E1LjgxIDUuODEgMCAwMS0uMzctLjk2MSA0LjU4MiA0LjU4MiAwIDAxLS4wMTQtMi4yOTguMTI0LjEyNCAwIDAwLjAwNi0uMDU2LjA4NS4wODUgMCAwMC0uMDI3LS4wNDggNC40NjcgNC40NjcgMCAwMS0xLjAzNC0xLjY1MSAzLjg5NiAzLjg5NiAwIDAxLS4yNTEtMS4xOTIgNS4xODkgNS4xODkgMCAwMS4xNDEtMS42Yy4zMzctMS4xMTIuOTgyLTEuOTg1IDEuOTMzLTIuNjE4LjIxMi0uMTQxLjQxMy0uMjUxLjYwMS0uMzMuMjE1LS4wODkuNDMtLjE2NC42NDYtLjIyN2EuMDk4LjA5OCAwIDAwLjA2NS0uMDY2IDQuNTEgNC41MSAwIDAxLjgyOS0xLjYxNSA0LjUzNSA0LjUzNSAwIDAxMS44MzctMS4zODh6bTMuNDgyIDEwLjU2NWEuNjM3LjYzNyAwIDAwMCAxLjI3MmgzLjYzNmEuNjM3LjYzNyAwIDEwMC0xLjI3MmgtMy42MzZ6TTguNDYyIDkuMjNhLjYzNy42MzcgMCAwMC0xLjEwNi42MzFsMS4yNzIgMi4yMjQtMS4yNjYgMi4xMzZhLjYzNi42MzYgMCAxMDEuMDk1LjY0OWwxLjQ1NC0yLjQ1NWEuNjM2LjYzNiAwIDAwLjAwNS0uNjRMOC40NjIgOS4yM3oiIGZpbGw9InVybCgjbG9iZS1pY29ucy1jb2RleC1fUl8wXykiPjwvcGF0aD48ZGVmcz48bGluZWFyR3JhZGllbnQgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIGlkPSJsb2JlLWljb25zLWNvZGV4LV9SXzBfIiB4MT0iMTIiIHgyPSIxMiIgeTE9IjMiIHkyPSIyMSI+PHN0b3Agc3RvcC1jb2xvcj0iI0IxQTdGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iLjUiIHN0b3AtY29sb3I9IiM3QTlERkYiPjwvc3RvcD48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMzOTQxRkYiPjwvc3RvcD48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48L3N2Zz4=">人民的AI · 桌面助手</div><button data-id="quit">退出助手</button></header>
-<div class="grid">
-<article><h1>接入人民的AI</h1><p>适用于 ChatGPT 桌面端的 Codex 功能。请先保存工作并完全退出客户端。</p>
-<label for="key">接口密钥</label><input type="password" id="key" placeholder="粘贴人民的AI密钥" autocomplete="off" spellcheck="false">
-<small>密钥存入系统凭据库。<a href="https://codex.404exception.cn/keys" target="_blank" rel="noreferrer">前往新站获取密钥 ↗</a></small>
-<label for="model">默认模型</label><input id="model" value="gpt-6.3-astra" spellcheck="false">
-<label>接口地址</label><small>https://codex.404exception.cn</small>
-<div class="line"><button data-id="test">测试连接</button><button class="primary" data-id="apply">备份并配置</button></div>
-<small>测试只查询模型列表。配置成功后，请重启客户端并发送测试消息。</small>
-</article>
-<aside><section><h2>离线中文</h2><p>启用客户端内置的简体中文。首次使用需下载并校验<a href="https://github.com/fengfengzhidao/codex-offline-zh/releases/tag/v0.2.0" target="_blank" rel="noreferrer">中文组件</a>，也可提前离线放置。</p>
-<button data-id="zh">备份并启用中文</button></section>
-<section><h2>恢复原配置</h2><p>还原接入前的配置，移除助手保存的密钥。不会回退中文缓存。</p><button data-id="restore">恢复原配置</button></section></aside>
-</div><output aria-live="polite">正在检测本机配置…</output>
-<footer>仅在本机运行 · 无广告 · 不自动关闭客户端 · 30 分钟后自动退出</footer>
+<header><div><img src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNvZGV4PC90aXRsZT48cGF0aCBkPSJNMTkuNTAzIDBINC40OTZBNC40OTYgNC40OTYgMCAwMDAgNC40OTZ2MTUuMDA3QTQuNDk2IDQuNDk2IDAgMDA0LjQ5NiAyNGgxNS4wMDdBNC40OTYgNC40OTYgMCAwMDI0IDE5LjUwM1Y0LjQ5NkE0LjQ5NiA0LjQ5NiAwIDAwMTkuNTAzIDB6IiBmaWxsPSIjZmZmIj48L3BhdGg+PHBhdGggZD0iTTkuMDY0IDMuMzQ0YTQuNTc4IDQuNTc4IDAgMDEyLjI4NS0uMzEyYzEgLjExNSAxLjg5MS41NCAyLjY3MyAxLjI3NS4wMS4wMS4wMjQuMDE3LjAzNy4wMjFhLjA5LjA5IDAgMDAuMDQzIDAgNC41NSA0LjU1IDAgMDEzLjA0Ni4yNzVsLjA0Ny4wMjIuMTE2LjA1N2E0LjU4MSA0LjU4MSAwIDAxMi4xODggMi4zOTljLjIwOS41MS4zMTMgMS4wNDEuMzE1IDEuNTk1YTQuMjQgNC4yNCAwIDAxLS4xMzQgMS4yMjMuMTIzLjEyMyAwIDAwLjAzLjExNWMuNTk0LjYwNy45ODggMS4zMyAxLjE4MyAyLjE3LjI4OSAxLjQyNS0uMDA3IDIuNzEtLjg4NyAzLjg1NGwtLjEzNi4xNjZhNC41NDggNC41NDggMCAwMS0yLjIwMSAxLjM4OC4xMjMuMTIzIDAgMDAtLjA4MS4wNzZjLS4xOTEuNTUxLS4zODMgMS4wMjMtLjc0IDEuNDk0LS45IDEuMTg3LTIuMjIyIDEuODQ2LTMuNzExIDEuODM4LTEuMTg3LS4wMDYtMi4yMzktLjQ0LTMuMTU3LTEuMzAyYS4xMDcuMTA3IDAgMDAtLjEwNS0uMDI0Yy0uMzg4LjEyNS0uNzguMTQzLTEuMjA0LjEzOGE0LjQ0MSA0LjQ0MSAwIDAxLTEuOTQ1LS40NjYgNC41NDQgNC41NDQgMCAwMS0xLjYxLTEuMzM1Yy0uMTUyLS4yMDItLjMwMy0uMzkyLS40MTQtLjYxN2E1LjgxIDUuODEgMCAwMS0uMzctLjk2MSA0LjU4MiA0LjU4MiAwIDAxLS4wMTQtMi4yOTguMTI0LjEyNCAwIDAwLjAwNi0uMDU2LjA4NS4wODUgMCAwMC0uMDI3LS4wNDggNC40NjcgNC40NjcgMCAwMS0xLjAzNC0xLjY1MSAzLjg5NiAzLjg5NiAwIDAxLS4yNTEtMS4xOTIgNS4xODkgNS4xODkgMCAwMS4xNDEtMS42Yy4zMzctMS4xMTIuOTgyLTEuOTg1IDEuOTMzLTIuNjE4LjIxMi0uMTQxLjQxMy0uMjUxLjYwMS0uMzMuMjE1LS4wODkuNDMtLjE2NC42NDYtLjIyN2EuMDk4LjA5OCAwIDAwLjA2NS0uMDY2IDQuNTEgNC41MSAwIDAxLjgyOS0xLjYxNSA0LjUzNSA0LjUzNSAwIDAxMS44MzctMS4zODh6bTMuNDgyIDEwLjU2NWEuNjM3LjYzNyAwIDAwMCAxLjI3MmgzLjYzNmEuNjM3LjYzNyAwIDEwMC0xLjI3MmgtMy42MzZ6TTguNDYyIDkuMjNhLjYzNy42MzcgMCAwMC0xLjEwNi42MzFsMS4yNzIgMi4yMjQtMS4yNjYgMi4xMzZhLjYzNi42MzYgMCAxMDEuMDk1LjY0OWwxLjQ1NC0yLjQ1NWEuNjM2LjYzNiAwIDAwLjAwNS0uNjRMOC40NjIgOS4yM3oiIGZpbGw9InVybCgjbG9iZS1pY29ucy1jb2RleC1fUl8wXykiPjwvcGF0aD48ZGVmcz48bGluZWFyR3JhZGllbnQgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIGlkPSJsb2JlLWljb25zLWNvZGV4LV9SXzBfIiB4MT0iMTIiIHgyPSIxMiIgeTE9IjMiIHkyPSIyMSI+PHN0b3Agc3RvcC1jb2xvcj0iI0IxQTdGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iLjUiIHN0b3AtY29sb3I9IiM3QTlERkYiPjwvc3RvcD48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMzOTQxRkYiPjwvc3RvcD48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48L3N2Zz4=" width="33" height="33" alt="">人民的AI</div><small>桌面助手</small></header>
+<div class="hero">
+<div class="link" aria-hidden="true"><div class="tile"><img src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNvZGV4PC90aXRsZT48cGF0aCBkPSJNMTkuNTAzIDBINC40OTZBNC40OTYgNC40OTYgMCAwMDAgNC40OTZ2MTUuMDA3QTQuNDk2IDQuNDk2IDAgMDA0LjQ5NiAyNGgxNS4wMDdBNC40OTYgNC40OTYgMCAwMDI0IDE5LjUwM1Y0LjQ5NkE0LjQ5NiA0LjQ5NiAwIDAwMTkuNTAzIDB6IiBmaWxsPSIjZmZmIj48L3BhdGg+PHBhdGggZD0iTTkuMDY0IDMuMzQ0YTQuNTc4IDQuNTc4IDAgMDEyLjI4NS0uMzEyYzEgLjExNSAxLjg5MS41NCAyLjY3MyAxLjI3NS4wMS4wMS4wMjQuMDE3LjAzNy4wMjFhLjA5LjA5IDAgMDAuMDQzIDAgNC41NSA0LjU1IDAgMDEzLjA0Ni4yNzVsLjA0Ny4wMjIuMTE2LjA1N2E0LjU4MSA0LjU4MSAwIDAxMi4xODggMi4zOTljLjIwOS41MS4zMTMgMS4wNDEuMzE1IDEuNTk1YTQuMjQgNC4yNCAwIDAxLS4xMzQgMS4yMjMuMTIzLjEyMyAwIDAwLjAzLjExNWMuNTk0LjYwNy45ODggMS4zMyAxLjE4MyAyLjE3LjI4OSAxLjQyNS0uMDA3IDIuNzEtLjg4NyAzLjg1NGwtLjEzNi4xNjZhNC41NDggNC41NDggMCAwMS0yLjIwMSAxLjM4OC4xMjMuMTIzIDAgMDAtLjA4MS4wNzZjLS4xOTEuNTUxLS4zODMgMS4wMjMtLjc0IDEuNDk0LS45IDEuMTg3LTIuMjIyIDEuODQ2LTMuNzExIDEuODM4LTEuMTg3LS4wMDYtMi4yMzktLjQ0LTMuMTU3LTEuMzAyYS4xMDcuMTA3IDAgMDAtLjEwNS0uMDI0Yy0uMzg4LjEyNS0uNzguMTQzLTEuMjA0LjEzOGE0LjQ0MSA0LjQ0MSAwIDAxLTEuOTQ1LS40NjYgNC41NDQgNC41NDQgMCAwMS0xLjYxLTEuMzM1Yy0uMTUyLS4yMDItLjMwMy0uMzkyLS40MTQtLjYxN2E1LjgxIDUuODEgMCAwMS0uMzctLjk2MSA0LjU4MiA0LjU4MiAwIDAxLS4wMTQtMi4yOTguMTI0LjEyNCAwIDAwLjAwNi0uMDU2LjA4NS4wODUgMCAwMC0uMDI3LS4wNDggNC40NjcgNC40NjcgMCAwMS0xLjAzNC0xLjY1MSAzLjg5NiAzLjg5NiAwIDAxLS4yNTEtMS4xOTIgNS4xODkgNS4xODkgMCAwMS4xNDEtMS42Yy4zMzctMS4xMTIuOTgyLTEuOTg1IDEuOTMzLTIuNjE4LjIxMi0uMTQxLjQxMy0uMjUxLjYwMS0uMzMuMjE1LS4wODkuNDMtLjE2NC42NDYtLjIyN2EuMDk4LjA5OCAwIDAwLjA2NS0uMDY2IDQuNTEgNC41MSAwIDAxLjgyOS0xLjYxNSA0LjUzNSA0LjUzNSAwIDAxMS44MzctMS4zODh6bTMuNDgyIDEwLjU2NWEuNjM3LjYzNyAwIDAwMCAxLjI3MmgzLjYzNmEuNjM3LjYzNyAwIDEwMC0xLjI3MmgtMy42MzZ6TTguNDYyIDkuMjNhLjYzNy42MzcgMCAwMC0xLjEwNi42MzFsMS4yNzIgMi4yMjQtMS4yNjYgMi4xMzZhLjYzNi42MzYgMCAxMDEuMDk1LjY0OWwxLjQ1NC0yLjQ1NWEuNjM2LjYzNiAwIDAwLjAwNS0uNjRMOC40NjIgOS4yM3oiIGZpbGw9InVybCgjbG9iZS1pY29ucy1jb2RleC1fUl8wXykiPjwvcGF0aD48ZGVmcz48bGluZWFyR3JhZGllbnQgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIGlkPSJsb2JlLWljb25zLWNvZGV4LV9SXzBfIiB4MT0iMTIiIHgyPSIxMiIgeTE9IjMiIHkyPSIyMSI+PHN0b3Agc3RvcC1jb2xvcj0iI0IxQTdGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iLjUiIHN0b3AtY29sb3I9IiM3QTlERkYiPjwvc3RvcD48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMzOTQxRkYiPjwvc3RvcD48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48L3N2Zz4=" width="51" height="51" alt=""></div>
+<div class="join"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path id="symbol" d="M4 12h15m-6-6 6 6-6 6"/></svg></div>
+<div class="tile"><svg width="43" height="43" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="7" width="38" height="28" rx="6"/><path d="M24 35v6m-8 0h16M15 17l5 5-5 5m10-1h7"/></svg></div></div>
+<h1 id="headline">正在检查配置</h1><p id="lead">正在读取本机状态…</p></div>
+<div class="card">
+<div class="row"><span>接入应用</span><strong>ChatGPT 桌面端 · Codex</strong></div>
+<div class="row"><span>服务地址</span><strong>codex.404exception.cn</strong></div>
+<div class="row"><span id="caption">连接状态</span><div class="pill" id="state">正在检查</div></div>
+<button class="primary" id="primary" disabled>请稍候</button>
+</div>
+<small class="note"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>自动备份原设置 · 密钥保存于系统凭据库</small>
+<div role="status" id="result"></div>
+<footer><div class="actions"><button id="more">更多设置</button><button id="restore" hidden>恢复原配置</button></div><span>测试版 0.2</span></footer>
+<div id="extra" hidden><details><summary>开源许可</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
+<p>网页无法唤起时，也可以在这里手动接入。</p>
+<label>接口密钥<input type="password" id="key" autocomplete="off" placeholder="粘贴人民的AI密钥"></label>
+<label>默认模型<input id="model" value="gpt-6.3-astra"></label>
+<div class="actions"><button data-run="test">测试连接</button><button data-run="apply">手动接入</button><button data-run="zh">启用离线中文</button></div>
+</div>
 </main>
 <script nonce="NONCE_HERE">
-const token=location.hash.slice(1);history.replaceState(null,'','/');
-const out=document.querySelector('output'),buttons=[...document.querySelectorAll('button')],key=document.querySelector('#key');
-const ask={zh:'请先彻底退出客户端。将运行经校验的第三方中文组件，备份并更新检测到的客户端语言缓存。继续吗？',restore:'确认客户端已退出，并恢复原配置、删除助手保存的密钥？',apply:'确认客户端已退出，并备份当前配置、保存密钥和切换服务？'};
-async function run(action){
- if(ask[action]&&!confirm(ask[action]))return;
- buttons.forEach(b=>b.disabled=true);out.className='';out.textContent=action==='zh'?'正在准备并校验中文组件，请稍候…':'正在处理…';
- try{
- const body={action};if(action==='apply'||action==='test'){body.key=key.value.trim();body.model=document.querySelector('#model').value.trim()}
- const r=await fetch('/do',{method:'POST',headers:{'Content-Type':'application/json','X-Assistant':token},body:JSON.stringify(body)});
- if(!r.ok)throw Error();
- const res=await r.json();out.textContent=res.message;out.className=res.error?'bad':'';
- if(!res.error&&['apply','restore','quit'].includes(action))key.value='';
- }catch{out.className='bad';out.textContent='无法连接本机助手，请重新启动助手。'}
- finally{if(action!=='quit')buttons.forEach(b=>b.disabled=false)}
+const token=location.hash.slice(1);history.replaceState(null,'','/')
+const $=id=>document.getElementById(id)
+let busy=false,last='',action='',requestId=''
+async function call(action,extra={}){
+ const res=await fetch('/do',{method:'POST',headers:{'Content-Type':'application/json','X-Assistant':token},body:JSON.stringify({action,...extra})})
+ if(!res.ok)throw Error()
+ return res.json()
 }
-buttons.forEach(b=>b.onclick=()=>run(b.dataset.id));run('check')
+function render(s){
+ if(JSON.stringify(s)===last)return
+ last=JSON.stringify(s)
+ requestId=s.id
+ const ready=!!s.id
+ action=ready?'accept':!s.installed?'install':s.configured?'done':'wait'
+ $('headline').textContent=ready?(s.configured?'更换当前密钥':'接入人民的AI'):!s.installed?'开启网页唤起':s.configured?'已完成配置':'准备就绪'
+ $('lead').textContent=ready?'请先退出 ChatGPT，确认后将使用人民的AI处理新对话。':!s.installed?'允许网站打开桌面助手，以后无需重复下载。':s.configured?'重新打开 ChatGPT，新建对话即可使用。':'回到网站，点击「使用密钥」里的「打开客户端配置」。'
+ $('caption').textContent=ready?'本次密钥':'配置状态'
+ $('state').textContent=ready?'••••  '+s.suffix:s.configured?'已配置':s.installed?'等待网站连接':'尚未开启'
+ $('primary').textContent=ready?(s.configured?'确认更换密钥':'确认接入'):!s.installed?'开启网页唤起':s.configured?'已完成配置':'等待网页发送配置…'
+ $('primary').disabled=['wait','done'].includes(action)
+ $('restore').hidden=!s.configured || ready
+ $('symbol').setAttribute('d',s.configured&&!ready?'M5 12l5 5L20 7':'M4 12h15m-6-6 6 6-6 6')
+ if(ready){$('result').textContent='';$('extra').hidden=true}
+ if(s.problem){$('result').textContent=s.problem;$('result').className='bad'}
+}
+async function poll(){
+ if(busy)return
+ try{const s=await call('status');if(!busy)render(s)}
+ catch{$('result').textContent='连接中断，请重新打开助手。'}
+}
+async function run(a){
+ if(busy||['wait','done'].includes(a))return
+ if(a==='restore'&&!confirm('请先退出 ChatGPT。恢复之前的配置并移除助手保存的密钥？'))return
+ if(a==='apply'&&!confirm('请先退出 ChatGPT，确认备份原配置并切换至人民的AI？'))return
+ if(a==='zh'&&!confirm('下载并校验中文组件，备份后启用离线中文？'))return
+ busy=true
+ const buttons=document.querySelectorAll('button')
+ buttons.forEach(b=>b.disabled=true)
+ const out=$('result');out.textContent=a==='accept'?'正在测试连接并备份配置…':'正在处理…';out.className=''
+ try{
+ const extra=a==='accept'?{id:requestId}:['test','apply'].includes(a)?{key:$('key').value.trim(),model:$('model').value.trim()}:{}
+ const res=await call(a,extra)
+ out.textContent=res.message;out.className=res.error?'bad':''
+ if(!res.error&&a!=='test'){$('key').value='';$('extra').hidden=true}
+ }catch{out.textContent='操作未完成，请重新打开助手。';out.className='bad'}
+ finally{busy=false;last='';buttons.forEach(b=>b.disabled=false);await poll()}
+}
+$('primary').onclick=()=>run(action)
+$('restore').onclick=()=>run('restore')
+$('more').onclick=()=>{$('extra').hidden=!$('extra').hidden;if(!$('extra').hidden)$('extra').scrollIntoView({behavior:'smooth'})}
+document.querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>run(b.dataset.run))
+document.querySelector('details').ontoggle=async e=>{if(e.target.open)document.querySelector('pre').textContent=await (await fetch('/licenses')).text()}
+poll();setInterval(poll,1000)
 </script></html>

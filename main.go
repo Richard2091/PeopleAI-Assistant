@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"runtime"
 	"sync"
 	"time"
 
@@ -23,8 +24,12 @@ import (
 //go:embed index.html
 var page []byte
 
-type request struct{ Action, Key, Model string }
+//go:embed THIRD_PARTY.txt
+var licenses []byte
 
+type request struct{ Action, Key, Model, ID string }
+
+var startupError string
 var modelPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$")
 
 func testConnection(key string) (string, error) {
@@ -50,6 +55,17 @@ func (s settings) action(in request) (string, error) {
 		return "", errors.New("请输入有效的人民的AI密钥。")
 	}
 	switch in.Action {
+	case "accept":
+		key, _ := incoming.pending(true, in.ID)
+		if !validKey(key) {
+			return "", errors.New("本次请求已失效，请回到网站重新打开。")
+		}
+		if _, e := testConnection(key); e != nil {
+			return "", e
+		}
+		return "配置成功", s.importKey(key)
+	case "install":
+		return "已开启网页唤起。", install()
 	case "check":
 		_, e := os.Stat(s.state())
 		status := "尚未接管配置"
@@ -82,6 +98,11 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 			w.WriteHeader(403)
 			return
 		}
+		if r.Method == "GET" && r.URL.Path == "/licenses" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Write(licenses)
+			return
+		}
 		if r.Method == "GET" && r.URL.Path == "/" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Write(bytes.ReplaceAll(page, []byte("NONCE_HERE"), []byte(hash([]byte(nonce)))))
@@ -102,6 +123,12 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 		}
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		if in.Action == "status" {
+			suffix, id := incoming.pending(false, "")
+			_, e := os.Stat(s.state())
+			json.NewEncoder(w).Encode(map[string]any{"suffix": suffix, "id": id, "configured": e == nil, "problem": startupError, "installed": installed()})
+			return
+		}
 		if in.Action == "quit" {
 			select {
 			case quit <- struct{}{}:
@@ -117,6 +144,7 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 		json.NewEncoder(w).Encode(map[string]any{"message": msg, "error": e != nil})
 	})
 }
+func init() { runtime.LockOSThread() }
 func main() {
 	s, e := paths()
 	if e != nil {
@@ -134,6 +162,22 @@ func main() {
 		fmt.Fprintln(os.Stdout, k)
 		return
 	}
+	preview := len(os.Args) == 2 && os.Args[1] == "--preview"
+	raw := launchURL()
+	if raw != "" && !incoming.launch(raw) {
+		return
+	}
+	if !preview {
+		stop, e := startBridge()
+		if e != nil {
+			if raw != "" && forward(raw) {
+				return
+			}
+			startupError = e.Error()
+		} else {
+			defer stop()
+		}
+	}
 	ln, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		os.Exit(1)
@@ -145,14 +189,14 @@ func main() {
 	server := http.Server{Handler: handler(s, host, hex.EncodeToString(id), q), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 8192}
 	go server.Serve(ln)
 	u := "http://" + host + "/#" + hex.EncodeToString(id)
-	if len(os.Args) == 2 && os.Args[1] == "--preview" {
+	if preview {
 		fmt.Println(u)
-	} else if browse(u) != nil {
-		os.Exit(1)
-	}
-	select {
-	case <-q:
-	case <-time.After(30 * time.Minute):
+		select {
+		case <-q:
+		case <-time.After(30 * time.Minute):
+		}
+	} else {
+		desktop(u)
 	}
 	server.Shutdown(context.Background())
 }

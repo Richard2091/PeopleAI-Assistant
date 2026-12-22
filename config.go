@@ -266,3 +266,40 @@ func (s settings) restore() error {
 func validKey(v string) bool {
 	return len(v) >= 8 && len(v) <= 2048 && !strings.ContainsAny(v, " \t\r\n\x00")
 }
+
+// 更换密钥时保留第一次接入前的备份，外部修改会中止更新。
+func (s settings) importKey(key string) error {
+	if !validKey(key) {
+		return unsafeConfig
+	}
+	if _, e := os.Stat(s.state()); os.IsNotExist(e) {
+		model := "gpt-6.3-astra"
+		b, e := read(s.config())
+		if e != nil {
+			return e
+		}
+		var doc struct{ Model string }
+		if toml.Unmarshal(bytes.TrimPrefix(b, []byte{239, 187, 191}), &doc) == nil && modelPattern.MatchString(doc.Model) {
+			model = doc.Model
+		}
+		return s.apply(key, model)
+	}
+	lock := filepath.Join(s.Data, "lock")
+	if os.Mkdir(lock, 0700) != nil {
+		return diskErr
+	}
+	defer os.Remove(lock)
+	r, e := read(s.state())
+	var a snapshot
+	if e != nil || json.Unmarshal(r, &a) != nil {
+		return diskErr
+	}
+	cur, e := read(s.config())
+	if e != nil || hash(cur) != a.After {
+		return errors.New("其他程序已修改配置，为保护你的设置，已停止更换密钥。")
+	}
+	if keyring.Set(service, s.account(), key) != nil {
+		return errors.New("无法保存密钥，请检查系统凭据库。")
+	}
+	return nil
+}
