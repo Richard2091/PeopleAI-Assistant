@@ -1,0 +1,21 @@
+from pathlib import Path
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+from hashlib import sha256
+import plistlib
+root = Path('dist')
+outputs = []
+for arch in ['arm64','amd64']:
+    binary = root / ('PeopleAI-macOS-' + arch)
+    target = binary.with_suffix('.zip')
+    with ZipFile(target,'w') as z:
+        def add(name,data,mode):
+            entry = ZipInfo('人民的AI助手.app/Contents/' + name)
+            entry.create_system = 3
+            entry.external_attr = (0o100000 | mode) << 16
+            z.writestr(entry,data,compress_type=ZIP_DEFLATED)
+        add('MacOS/PeopleAI',binary.read_bytes(),0o755)
+        add('Info.plist',plistlib.dumps(dict(CFBundleIdentifier='cn.404exception.peopleai',
+            CFBundleName='人民的AI助手',CFBundleExecutable='PeopleAI',CFBundlePackageType='APPL',
+            CFBundleVersion='1',CFBundleShortVersionString='0.1.0',LSUIElement=True)),0o644)
+    outputs.extend([root / f'PeopleAI-Windows-{arch}.exe',target])
+(root / 'SHA256SUMS.txt').write_text(''.join(sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in outputs),encoding='ascii')

@@ -1,0 +1,9 @@
+dist/
+*.exe
+*.app/
+*.zip
+*.bak
+.env
+config.toml
+auth.json
+.DS_Store
