@@ -33,8 +33,8 @@ var licenses []byte
 type request struct{ Action, Key, Model, ID string }
 
 var startupError string
-var installErr = errors.New("未能自动安装，请检查目录权限和可用空间，或在首页手动接入。")
-var conflictErr = errors.New("已有其他程序或同名文件，未覆盖。请检查安装位置或在首页手动接入。")
+var installErr = errors.New("未能自动安装，请检查目录权限和可用空间，或在「更多设置」中手动接入。")
+var conflictErr = errors.New("已有其他程序或同名文件，未覆盖。请检查安装位置或在「更多设置」中手动接入。")
 var modelPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$")
 
 func testConnection(key string) (string, error) {
