@@ -30,6 +30,8 @@ var licenses []byte
 type request struct{ Action, Key, Model, ID string }
 
 var startupError string
+var installErr = errors.New("未能自动安装，请检查目录权限和可用空间，或在「更多设置」中手动接入。")
+var conflictErr = errors.New("已有其他程序或同名文件，未覆盖。请检查安装位置或使用「更多设置」手动接入。")
 var modelPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$")
 
 func testConnection(key string) (string, error) {
@@ -64,8 +66,6 @@ func (s settings) action(in request) (string, error) {
 			return "", e
 		}
 		return "配置成功", s.importKey(key)
-	case "install":
-		return "已开启网页唤起。", install()
 	case "check":
 		_, e := os.Stat(s.state())
 		status := "尚未接管配置"
@@ -126,7 +126,7 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 		if in.Action == "status" {
 			suffix, id := incoming.pending(false, "")
 			_, e := os.Stat(s.state())
-			json.NewEncoder(w).Encode(map[string]any{"suffix": suffix, "id": id, "configured": e == nil, "problem": startupError, "installed": installed()})
+			json.NewEncoder(w).Encode(map[string]any{"suffix": suffix, "id": id, "configured": e == nil, "problem": startupError})
 			return
 		}
 		if in.Action == "quit" {
@@ -145,6 +145,15 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 	})
 }
 func init() { runtime.LockOSThread() }
+
+// 仅正常打开桌面助手时安装。预览、提供商认证和协议启动都不改安装状态。
+func prepareDesktop(args []string, install func() error) error {
+	if len(args) != 1 {
+		return nil
+	}
+	return install()
+}
+
 func main() {
 	s, e := paths()
 	if e != nil {
@@ -176,6 +185,9 @@ func main() {
 			startupError = e.Error()
 		} else {
 			defer stop()
+			if err := prepareDesktop(os.Args, install); err != nil {
+				startupError = err.Error()
+			}
 		}
 	}
 	ln, e := net.Listen("tcp4", "127.0.0.1:0")

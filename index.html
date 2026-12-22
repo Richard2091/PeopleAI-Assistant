@@ -26,13 +26,13 @@ label{display:block;color:#466661;font-size:13px;margin-top:12px}input{border:1p
 <div class="row"><span>接入应用</span><strong>ChatGPT 桌面端 · Codex</strong></div>
 <div class="row"><span>服务地址</span><strong>codex.404exception.cn</strong></div>
 <div class="row"><span id="caption">连接状态</span><div class="pill" id="state">正在检查</div></div>
-<button class="primary" id="primary" disabled>请稍候</button>
+<button class="primary" id="primary" hidden disabled>确认接入</button>
 </div>
 <small class="note"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>自动备份原设置 · 密钥保存于系统凭据库</small>
 <div role="status" id="result"></div>
-<footer><div class="actions"><button id="more">更多设置</button><button id="restore" hidden>恢复原配置</button></div><span>测试版 0.2</span></footer>
+<footer><div class="actions"><button id="more">更多设置</button><button id="restore" hidden>恢复原配置</button></div><span>测试版 0.3</span></footer>
 <div id="extra" hidden><details><summary>开源许可</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>
-<p>网页无法唤起时，也可以在这里手动接入。</p>
+<p>无法从网页导入时，也可以在这里手动接入。</p>
 <label>接口密钥<input type="password" id="key" autocomplete="off" placeholder="粘贴人民的AI密钥"></label>
 <label>默认模型<input id="model" value="gpt-6.3-astra"></label>
 <div class="actions"><button data-run="test">测试连接</button><button data-run="apply">手动接入</button><button data-run="zh">启用离线中文</button></div>
@@ -52,17 +52,18 @@ function render(s){
  last=JSON.stringify(s)
  requestId=s.id
  const ready=!!s.id
- action=ready?'accept':!s.installed?'install':s.configured?'done':'wait'
- $('headline').textContent=ready?(s.configured?'更换当前密钥':'接入人民的AI'):!s.installed?'开启网页唤起':s.configured?'已完成配置':'准备就绪'
- $('lead').textContent=ready?'请先退出 ChatGPT，确认后将使用人民的AI处理新对话。':!s.installed?'允许网站打开桌面助手，以后无需重复下载。':s.configured?'重新打开 ChatGPT，新建对话即可使用。':'回到网站，点击「使用密钥」里的「打开客户端配置」。'
+ const failed=!!s.problem && !ready
+ action=ready?'accept':'wait'
+ $('headline').textContent=ready?(s.configured?'更换当前密钥':'接入人民的AI'):failed?'暂时无法一键导入':s.configured?'已完成配置':'准备就绪'
+ $('lead').textContent=ready?'请先退出 ChatGPT，核对下方密钥尾号后再确认。':failed?'可以在「更多设置」中手动接入。':s.configured?'重新打开 ChatGPT，新建对话即可使用。':'回到网页，在「使用密钥」中点击「一键导入」。'
  $('caption').textContent=ready?'本次密钥':'配置状态'
- $('state').textContent=ready?'••••  '+s.suffix:s.configured?'已配置':s.installed?'等待网站连接':'尚未开启'
- $('primary').textContent=ready?(s.configured?'确认更换密钥':'确认接入'):!s.installed?'开启网页唤起':s.configured?'已完成配置':'等待网页发送配置…'
- $('primary').disabled=['wait','done'].includes(action)
+ $('state').textContent=ready?'••••  '+s.suffix:s.configured?'已配置':failed?'未连接':'等待导入'
+ $('primary').textContent=s.configured?'确认更换密钥':'确认接入'
+ $('primary').hidden=$('primary').disabled=!ready
  $('restore').hidden=!s.configured || ready
  $('symbol').setAttribute('d',s.configured&&!ready?'M5 12l5 5L20 7':'M4 12h15m-6-6 6 6-6 6')
  if(ready){$('result').textContent='';$('extra').hidden=true}
- if(s.problem){$('result').textContent=s.problem;$('result').className='bad'}
+ if(failed && !$('result').textContent){$('result').textContent=s.problem;$('result').className='bad'}
 }
 async function poll(){
  if(busy)return
@@ -70,7 +71,7 @@ async function poll(){
  catch{$('result').textContent='连接中断，请重新打开助手。'}
 }
 async function run(a){
- if(busy||['wait','done'].includes(a))return
+ if(busy||a==='wait')return
  if(a==='restore'&&!confirm('请先退出 ChatGPT。恢复之前的配置并移除助手保存的密钥？'))return
  if(a==='apply'&&!confirm('请先退出 ChatGPT，确认备份原配置并切换至人民的AI？'))return
  if(a==='zh'&&!confirm('下载并校验中文组件，备份后启用离线中文？'))return

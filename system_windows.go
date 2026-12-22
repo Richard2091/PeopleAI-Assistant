@@ -1,56 +1,135 @@
 package main
 
 import (
-	"fmt"
+	"bytes"
+	"errors"
 	web "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
 
 func quiet(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
 func install() error {
-	dir, e := os.UserCacheDir()
-	if e != nil {
-		return diskErr
+	dir, err := os.UserCacheDir()
+	if err != nil || !filepath.IsAbs(dir) {
+		return installErr
 	}
-	dir = filepath.Join(dir, "Programs", "PeopleAI")
-	if os.MkdirAll(dir, 0700) != nil {
-		return diskErr
+	src, err := os.Executable()
+	if err != nil || strings.EqualFold(filepath.Base(src), "peopleai-helper.exe") {
+		return installErr
 	}
-	dst := filepath.Join(dir, "PeopleAI.exe")
-	src, e := os.Executable()
-	if e != nil {
-		return diskErr
+	dst := filepath.Join(dir, "Programs", "PeopleAI", "PeopleAI.exe")
+	// 检查系统合并后的协议关联，避免覆盖其他程序。
+	if _, err := checkProtocol(registry.CLASSES_ROOT, "peopleai", dst); err != nil {
+		return err
 	}
-	if src != dst {
-		bin, e := os.ReadFile(src)
-		if e != nil {
-			return diskErr
-		}
-		if atomic(dst, bin, 0700) != nil {
-			return diskErr
-		}
+	return installWindows(src, dst, registry.CURRENT_USER, `Software\Classes\peopleai`)
+}
+
+const commandKey = `shell\open\command`
+
+func openCommand(dst string) string { return `"` + dst + `" --configure "%1"` }
+
+func checkProtocol(hive registry.Key, path, dst string) (bool, error) {
+	root, err := registry.OpenKey(hive, path, registry.READ)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false, nil
 	}
-	const root = `Software\Classes\peopleai`
-	k, _, e := registry.CreateKey(registry.CURRENT_USER, root, registry.SET_VALUE|registry.CREATE_SUB_KEY)
-	if e != nil {
-		return diskErr
+	if err != nil {
+		return false, installErr
 	}
-	defer k.Close()
-	if k.SetStringValue("", "URL:人民的AI") != nil || k.SetStringValue("URL Protocol", "") != nil {
-		return diskErr
+	defer root.Close()
+	name, _, err := root.GetStringValue("")
+	if err != nil || name != "URL:人民的AI" {
+		return false, conflictErr
 	}
-	cmd, _, e := registry.CreateKey(k, `shell\open\command`, registry.SET_VALUE)
-	if e != nil {
-		return diskErr
+	cmd, err := registry.OpenKey(root, commandKey, registry.QUERY_VALUE)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, installErr
 	}
 	defer cmd.Close()
-	return cmd.SetStringValue("", `"`+dst+`" --configure "%1"`)
+	v, _, err := cmd.GetStringValue("")
+	if err != nil || !strings.EqualFold(v, openCommand(dst)) {
+		return false, conflictErr
+	}
+	marker, _, err := root.GetStringValue("URL Protocol")
+	return err == nil && marker == "", nil
+}
+
+func installWindows(src, dst string, hive registry.Key, path string) error {
+	registered, err := checkProtocol(hive, path, dst)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(dst)
+	if os.MkdirAll(dir, 0700) != nil {
+		return installErr
+	}
+	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
+		return installErr
+	}
+	source, err := os.Stat(src)
+	if err != nil || !source.Mode().IsRegular() {
+		return installErr
+	}
+	target, err := os.Lstat(dst)
+	if err != nil && !os.IsNotExist(err) {
+		return installErr
+	}
+	if target != nil && !target.Mode().IsRegular() {
+		return conflictErr
+	}
+	if target == nil || !os.SameFile(source, target) {
+		bin, err := os.ReadFile(src)
+		if err != nil {
+			return installErr
+		}
+		var same bool
+		if target != nil && target.Size() == source.Size() {
+			old, err := os.ReadFile(dst)
+			same = err == nil && bytes.Equal(old, bin)
+		}
+		if !same {
+			if target != nil && !registered {
+				return conflictErr
+			}
+			if atomic(dst, bin, 0700) != nil {
+				return installErr
+			}
+		}
+	}
+	if registered {
+		return nil
+	}
+	root, _, err := registry.CreateKey(hive, path, registry.SET_VALUE|registry.CREATE_SUB_KEY)
+	if err != nil {
+		return installErr
+	}
+	defer root.Close()
+	if root.SetStringValue("", "URL:人民的AI") != nil || root.SetStringValue("URL Protocol", "") != nil {
+		return installErr
+	}
+	cmd, _, err := registry.CreateKey(root, commandKey, registry.SET_VALUE)
+	if err != nil {
+		return installErr
+	}
+	defer cmd.Close()
+	if cmd.SetStringValue("", openCommand(dst)) != nil {
+		return installErr
+	}
+	if ok, err := checkProtocol(hive, path, dst); err != nil || !ok {
+		return installErr
+	}
+	return nil
 }
 func launchURL() string {
 	if len(os.Args) == 3 && os.Args[1] == "--configure" {
@@ -107,16 +186,4 @@ func forward(raw string) bool {
 		return false
 	}
 	return atomic(signalPath(), []byte(raw), 0600) == nil
-}
-func installed() bool {
-	k, e := registry.OpenKey(registry.CURRENT_USER, `Software\Classes\peopleai\shell\open\command`, registry.QUERY_VALUE)
-	if e != nil {
-		return false
-	}
-	defer k.Close()
-	v, _, e := k.GetStringValue("")
-	dir, _ := os.UserCacheDir()
-	dst := filepath.Join(dir, "Programs", "PeopleAI", "PeopleAI.exe")
-	_, statErr := os.Stat(dst)
-	return e == nil && statErr == nil && v == fmt.Sprintf(`"%s" --configure "%%1"`, dst)
 }

@@ -12,6 +12,22 @@ import (
 	"testing"
 )
 
+func TestPrepareDesktop(t *testing.T) {
+	calls := 0
+	install := func() error { calls++; return installErr }
+	for _, args := range [][]string{{"app", "--provider-auth"}, {"app", "--preview"}, {"app", "--configure", "peopleai://configure/" + strings.Repeat("b", 64)}, {"app", "--other"}} {
+		if prepareDesktop(args, install) != nil || calls != 0 {
+			t.Fatal("非普通启动触发安装")
+		}
+	}
+	if prepareDesktop([]string{"app"}, install) != installErr || calls != 1 {
+		t.Fatal("普通启动未执行安装或未报告失败")
+	}
+	if strings.Contains(string(page), "开启网页唤起") || !strings.Contains(string(page), "一键导入") {
+		t.Fatal("仍显示旧的安装流程")
+	}
+}
+
 func TestRoundTrip(t *testing.T) {
 	keyring.MockInit()
 	for _, data := range []string{"", "# hello\r\nmodel = 'first' # keep\r\nmodel_provider = \"other\"\r\n[model_providers.other]\r\nname='示例'\r\n", "\ufeffmodel='first'\n[projects.'试验']\ntrust_level='trusted'\n", "x = '''\nmodel='untouched'\n'''\n"} {

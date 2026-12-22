@@ -1,0 +1,3 @@
+*.go text eol=lf
+index.html text eol=lf
+THIRD_PARTY.txt text eol=lf

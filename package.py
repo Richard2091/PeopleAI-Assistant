@@ -16,6 +16,6 @@ for arch in ['arm64','amd64']:
         add('MacOS/PeopleAI',binary.read_bytes(),0o755)
         add('Info.plist',plistlib.dumps(dict(CFBundleIdentifier='cn.404exception.peopleai',
             CFBundleName='人民的AI助手',CFBundleExecutable='PeopleAI',
-            CFBundleVersion='2',CFBundleShortVersionString='0.2.0',CFBundlePackageType='APPL',NSHighResolutionCapable=True,NSAppTransportSecurity={'NSAllowsLocalNetworking':True},CFBundleURLTypes=[{'CFBundleURLName':'cn.404exception.peopleai','CFBundleURLSchemes':['peopleai']}],CFBundleDisplayName='人民的AI助手')),0o644)
+            CFBundleVersion='3',CFBundleShortVersionString='0.3.0',CFBundlePackageType='APPL',NSHighResolutionCapable=True,NSAppTransportSecurity={'NSAllowsLocalNetworking':True},CFBundleURLTypes=[{'CFBundleURLName':'cn.404exception.peopleai','CFBundleURLSchemes':['peopleai']}],CFBundleDisplayName='人民的AI助手')),0o644)
     outputs.extend([root / f'PeopleAI-Windows-{arch}.exe',target])
 (root / 'SHA256SUMS.txt').write_text(''.join(sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in outputs),encoding='ascii')

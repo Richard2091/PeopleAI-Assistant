@@ -1,14 +1,99 @@
 package main
 
 import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
-	"os/exec"
 )
 
 func quiet(c *exec.Cmd) {}
-func install() error    { return nil }
 func launchURL() string { return "" }
+
+// 保留系统的隔离属性。应用已经在应用程序目录内时直接注册，不替换其他副本。
+func install() error {
+	exe, err := os.Executable()
+	if err != nil || !strings.HasSuffix(exe, ".app/Contents/MacOS/PeopleAI") {
+		return installErr
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return installErr
+	}
+	source := strings.TrimSuffix(exe, "/Contents/MacOS/PeopleAI")
+	apps := filepath.Join(home, "Applications")
+	if filepath.Dir(source) == apps || filepath.Dir(source) == "/Applications" {
+		return registerBundle(source)
+	}
+	if os.MkdirAll(apps, 0755) != nil {
+		return installErr
+	}
+	dst := filepath.Join(apps, "人民的AI助手.app")
+	if st, err := os.Lstat(dst); err == nil {
+		if !st.IsDir() || !sameBundle(source, dst) {
+			return conflictErr
+		}
+	} else if os.IsNotExist(err) {
+		tmp, err := os.MkdirTemp(apps, ".peopleai-")
+		if err != nil {
+			return installErr
+		}
+		defer os.RemoveAll(tmp)
+		staged := filepath.Join(tmp, filepath.Base(dst))
+		if exec.Command("/usr/bin/ditto", source, staged).Run() != nil || !sameBundle(source, staged) {
+			return installErr
+		}
+		if os.Rename(staged, dst) != nil {
+			return installErr
+		}
+	} else {
+		return installErr
+	}
+	return registerBundle(dst)
+}
+
+func sameBundle(src, dst string) bool {
+	for _, file := range []string{"Contents/Info.plist", "Contents/MacOS/PeopleAI"} {
+		a, err := os.ReadFile(filepath.Join(src, file))
+		if err != nil || len(a) == 0 {
+			return false
+		}
+		b, err := os.ReadFile(filepath.Join(dst, file))
+		if err != nil || !bytes.Equal(a, b) {
+			return false
+		}
+	}
+	return true
+}
+
+func registerBundle(path string) error {
+	if _, err := purego.Dlopen("/System/Library/Frameworks/Foundation.framework/Foundation", purego.RTLD_LAZY|purego.RTLD_GLOBAL); err != nil {
+		return installErr
+	}
+	lib, err := purego.Dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+	if err != nil {
+		return installErr
+	}
+	symbol, err := purego.Dlsym(lib, "LSRegisterURL")
+	if err != nil {
+		return installErr
+	}
+	var register func(objc.ID, bool) int32
+	purego.RegisterFunc(&register, symbol)
+	sel := objc.RegisterName
+	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
+	defer pool.Send(sel("drain"))
+	name := objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), path)
+	url := objc.ID(objc.GetClass("NSURL")).Send(sel("fileURLWithPath:"), name)
+	if url == 0 || register(url, true) != 0 {
+		return installErr
+	}
+	return nil
+}
 
 type rect struct{ X, Y, W, H float64 }
 
@@ -55,5 +140,4 @@ func desktop(u string) {
 	app.Send(sel("run"))
 }
 
-func installed() bool     { return true }
 func forward(string) bool { return false }
