@@ -24,14 +24,17 @@ import (
 //go:embed index.html
 var page []byte
 
+//go:embed logo.svg
+var logo []byte
+
 //go:embed THIRD_PARTY.txt
 var licenses []byte
 
 type request struct{ Action, Key, Model, ID string }
 
 var startupError string
-var installErr = errors.New("未能自动安装，请检查目录权限和可用空间，或在「更多设置」中手动接入。")
-var conflictErr = errors.New("已有其他程序或同名文件，未覆盖。请检查安装位置或使用「更多设置」手动接入。")
+var installErr = errors.New("未能自动安装，请检查目录权限和可用空间，或在首页手动接入。")
+var conflictErr = errors.New("已有其他程序或同名文件，未覆盖。请检查安装位置或在首页手动接入。")
 var modelPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$")
 
 func testConnection(key string) (string, error) {
@@ -53,19 +56,36 @@ func testConnection(key string) (string, error) {
 	return fmt.Sprintf("连接成功，读到 %d 个模型。未发送对话。", len(result.Data)), nil
 }
 func (s settings) action(in request) (string, error) {
+	if in.Action == "test" && in.Key == "" {
+		if _, e := os.Stat(s.state()); e == nil {
+			key, e := keyring.Get(service, s.account())
+			if e != nil {
+				return "", errors.New("未能读取已保存的密钥，请重新填写。")
+			}
+			in.Key = key
+		}
+	}
 	if (in.Action == "test" || in.Action == "apply") && !validKey(in.Key) {
 		return "", errors.New("请输入有效的人民的AI密钥。")
 	}
 	switch in.Action {
+	case "cancel":
+		incoming.take(in.ID)
+		return "", nil
+	case "update":
+		if !modelPattern.MatchString(in.Model) {
+			return "", errors.New("请检查模型名称。")
+		}
+		return "已更新配置，请重新打开 ChatGPT。", s.update(in.Key, in.Model)
 	case "accept":
-		key, _ := incoming.pending(true, in.ID)
+		key := incoming.take(in.ID)
 		if !validKey(key) {
 			return "", errors.New("本次请求已失效，请回到网站重新打开。")
 		}
 		if _, e := testConnection(key); e != nil {
 			return "", e
 		}
-		return "配置成功", s.importKey(key)
+		return "导入成功，请重新打开 ChatGPT。", s.importKey(key)
 	case "check":
 		_, e := os.Stat(s.state())
 		status := "尚未接管配置"
@@ -93,9 +113,14 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+hash([]byte(nonce))+"'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+hash([]byte(nonce))+"'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		if r.Host != host {
 			w.WriteHeader(403)
+			return
+		}
+		if r.Method == "GET" && r.URL.Path == "/logo.svg" {
+			w.Header().Set("Content-Type", "image/svg+xml")
+			w.Write(logo)
 			return
 		}
 		if r.Method == "GET" && r.URL.Path == "/licenses" {
@@ -117,14 +142,20 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 			w.WriteHeader(400)
 			return
 		}
-		if !mu.TryLock() {
-			w.WriteHeader(409)
+		if in.Action != "status" {
+			if !mu.TryLock() {
+				w.WriteHeader(409)
+				return
+			}
+			defer mu.Unlock()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if in.Action == "profile" {
+			json.NewEncoder(w).Encode(map[string]string{"model": s.currentModel()})
 			return
 		}
-		defer mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
 		if in.Action == "status" {
-			suffix, id := incoming.pending(false, "")
+			suffix, id := incoming.status()
 			_, e := os.Stat(s.state())
 			json.NewEncoder(w).Encode(map[string]any{"suffix": suffix, "id": id, "configured": e == nil, "problem": startupError})
 			return
@@ -146,7 +177,7 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 }
 func init() { runtime.LockOSThread() }
 
-// 仅正常打开桌面助手时安装。预览、提供商认证和协议启动都不改安装状态。
+// 仅正常打开应用时自动安装。预览、提供商认证和协议启动都不改安装状态。
 func prepareDesktop(args []string, install func() error) error {
 	if len(args) != 1 {
 		return nil
@@ -169,6 +200,12 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Fprintln(os.Stdout, k)
+		return
+	}
+	if handled, err := manage(s); handled {
+		if err != nil {
+			os.Exit(1)
+		}
 		return
 	}
 	preview := len(os.Args) == 2 && os.Args[1] == "--preview"

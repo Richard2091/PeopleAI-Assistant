@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"regexp"
-
 	"sync"
 	"time"
 )
@@ -37,28 +36,36 @@ func (b *inbox) launch(raw string) bool {
 	b.until = time.Now().Add(90 * time.Second)
 	return true
 }
-func (b *inbox) pending(use bool, id string) (string, string) {
+
+// 收到协议时先显示等待页。密钥送达前也允许用户取消本次请求。
+func (b *inbox) status() (string, string) {
 	b.Lock()
 	defer b.Unlock()
-	if time.Now().After(b.until) {
-		b.key = ""
-		b.challenge = ""
-	}
-	if b.key == "" {
+	if b.challenge == "" || time.Now().After(b.until) {
+		b.key, b.challenge = "", ""
 		return "", ""
 	}
 	tag := hash([]byte(b.challenge + "-desktop"))
-	if use {
-		if id != tag {
-			return "", ""
-		}
-		k := b.key
-		b.key = ""
-		b.challenge = ""
-		return k, tag
+	if b.key == "" {
+		return "", tag
 	}
 	return b.key[len(b.key)-4:], tag
 }
+
+func (b *inbox) take(id string) string {
+	b.Lock()
+	defer b.Unlock()
+	if time.Now().After(b.until) {
+		b.key, b.challenge = "", ""
+	}
+	if b.challenge == "" || id != hash([]byte(b.challenge+"-desktop")) {
+		return ""
+	}
+	key := b.key
+	b.key, b.challenge = "", ""
+	return key
+}
+
 func (b *inbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Host != bridgeAddr || r.Header.Get("Origin") != endpoint || r.URL.Path != "/configure" || r.URL.RawQuery != "" {

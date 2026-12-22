@@ -9,13 +9,14 @@ for arch in ['arm64','amd64']:
     target = binary.with_suffix('.zip')
     with ZipFile(target,'w') as z:
         def add(name,data,mode):
-            entry = ZipInfo('人民的AI助手.app/Contents/' + name)
+            entry = ZipInfo('人民的AI.app/Contents/' + name)
             entry.create_system = 3
             entry.external_attr = (0o100000 | mode) << 16
             z.writestr(entry,data,compress_type=ZIP_DEFLATED)
         add('MacOS/PeopleAI',binary.read_bytes(),0o755)
+        add('Resources/PeopleAI.icns',(root/'PeopleAI.icns').read_bytes(),0o644)
         add('Info.plist',plistlib.dumps(dict(CFBundleIdentifier='cn.404exception.peopleai',
-            CFBundleName='人民的AI助手',CFBundleExecutable='PeopleAI',
-            CFBundleVersion='3',CFBundleShortVersionString='0.3.0',CFBundlePackageType='APPL',NSHighResolutionCapable=True,NSAppTransportSecurity={'NSAllowsLocalNetworking':True},CFBundleURLTypes=[{'CFBundleURLName':'cn.404exception.peopleai','CFBundleURLSchemes':['peopleai']}],CFBundleDisplayName='人民的AI助手')),0o644)
+            CFBundleName='人民的AI',CFBundleExecutable='PeopleAI',CFBundleIconFile='PeopleAI.icns',
+            CFBundleVersion='4',CFBundleShortVersionString='0.4.0',CFBundlePackageType='APPL',NSHighResolutionCapable=True,NSAppTransportSecurity={'NSAllowsLocalNetworking':True},CFBundleURLTypes=[{'CFBundleURLName':'cn.404exception.peopleai','CFBundleURLSchemes':['peopleai']}],CFBundleDisplayName='人民的AI')),0o644)
     outputs.extend([root / f'PeopleAI-Windows-{arch}.exe',target])
 (root / 'SHA256SUMS.txt').write_text(''.join(sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in outputs),encoding='ascii')

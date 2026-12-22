@@ -132,3 +132,117 @@ func TestOfficialConfig(t *testing.T) {
 		t.Fatal(e, string(out))
 	}
 }
+
+func TestEditConfiguration(t *testing.T) {
+	keyring.MockInit()
+	d := t.TempDir()
+	s := settings{d, filepath.Join(d, "app")}
+	original := []byte("\ufeffmodel = 'first' # keep\r\n[unrelated]\nvalue=1\n")
+	if err := os.WriteFile(s.config(), original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.apply("sk-demo-only-1234", "first"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ model, key, expect string }{
+		{"next-model", "", "sk-demo-only-1234"},
+		{"final-model", "sk-demo-only-5678", "sk-demo-only-5678"},
+	} {
+		if _, err := s.action(request{Action: "update", Model: tc.model, Key: tc.key}); err != nil {
+			t.Fatal(err)
+		}
+		if s.currentModel() != tc.model {
+			t.Fatal("默认模型没有生效")
+		}
+		if key, err := keyring.Get(service, s.account()); err != nil || key != tc.expect {
+			t.Fatal("密钥保留或更换失败")
+		}
+		curr, _ := read(s.config())
+		backup, _ := read(s.backup())
+		if !bytes.Equal(backup, original) || !bytes.Contains(curr, []byte("# keep")) || bytes.Contains(curr, []byte("sk-demo")) {
+			t.Fatal("备份或配置内容异常")
+		}
+	}
+	if _, err := s.action(request{Action: "update", Model: "bad model"}); err == nil {
+		t.Fatal("错误的模型名称未拦截")
+	}
+	good, _ := read(s.config())
+	if err := os.WriteFile(s.config(), append(good, '#'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if s.update("sk-demo-only-9999", "another") == nil {
+		t.Fatal("未保护外部编辑")
+	}
+	if key, _ := keyring.Get(service, s.account()); key != "sk-demo-only-5678" {
+		t.Fatal("意外更换密钥")
+	}
+	if err := os.WriteFile(s.config(), good, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := read(s.config()); !bytes.Equal(b, original) {
+		t.Fatal("未能恢复最初配置")
+	}
+}
+
+func TestKeepOtherSettings(t *testing.T) {
+	keyring.MockInit()
+	d := t.TempDir()
+	s := settings{d, filepath.Join(d, "app")}
+	original := []byte("model = \"first\"\n# header\n[mcp_servers.demo]\nenabled = true\n")
+	if err := os.WriteFile(s.config(), original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.apply("sk-demo-only-1234", "first"); err != nil {
+		t.Fatal(err)
+	}
+	current, _ := read(s.config())
+	edit := func(b []byte) []byte {
+		return bytes.Replace(b, []byte("enabled = true"), []byte("enabled = false\n# retain"), 1)
+	}
+	write := func(b []byte) {
+		if err := os.WriteFile(s.config(), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range [][2]string{{"first", "foreign"}, {endpoint, "https://example.invalid"}, {"--provider-auth", "--other"}, {"# header", "# altered"}} {
+		write(bytes.Replace(edit(current), []byte(tc[0]), []byte(tc[1]), 1))
+		if s.importKey("sk-demo-only-5678") == nil || s.restore() == nil {
+			t.Fatal("接入冲突未拦截", tc[0])
+		}
+	}
+	write(edit(current))
+	if err := s.importKey("sk-demo-only-5678"); err != nil {
+		t.Fatal(err)
+	}
+	keyring.MockInitWithError(os.ErrPermission)
+	if s.update("sk-demo-only-9999", "second") == nil {
+		t.Fatal("凭据库故障未报告")
+	}
+	if b, _ := read(s.config()); !bytes.Equal(b, edit(current)) {
+		t.Fatal("模型未回滚")
+	}
+	keyring.MockInit()
+	if err := s.update("sk-demo-only-5678", "next"); err != nil {
+		t.Fatal(err)
+	}
+	if s.currentModel() != "next" {
+		t.Fatal("模型未更新")
+	}
+	if b, _ := read(s.backup()); !bytes.Equal(b, original) {
+		t.Fatal("原始备份发生变化")
+	}
+	keyring.MockInitWithError(os.ErrPermission)
+	if s.restore() == nil {
+		t.Fatal("凭据清理错误未报告")
+	}
+	if b, _ := read(s.config()); !bytes.Equal(b, edit(original)) {
+		t.Fatal("外部设置被覆盖")
+	}
+	keyring.MockInit()
+	if err := s.restore(); err != nil {
+		t.Fatal(err)
+	}
+}

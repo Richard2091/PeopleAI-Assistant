@@ -16,20 +16,19 @@ import (
 
 func quiet(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
 func install() error {
-	dir, err := os.UserCacheDir()
-	if err != nil || !filepath.IsAbs(dir) {
+	r, err := localRegistration()
+	if err != nil {
 		return installErr
 	}
 	src, err := os.Executable()
 	if err != nil || strings.EqualFold(filepath.Base(src), "peopleai-helper.exe") {
 		return installErr
 	}
-	dst := filepath.Join(dir, "Programs", "PeopleAI", "PeopleAI.exe")
 	// 检查系统合并后的协议关联，避免覆盖其他程序。
-	if _, err := checkProtocol(registry.CLASSES_ROOT, "peopleai", dst); err != nil {
+	if _, err := checkProtocol(registry.CLASSES_ROOT, "peopleai", r.exe); err != nil {
 		return err
 	}
-	return installWindows(src, dst, registry.CURRENT_USER, `Software\Classes\peopleai`)
+	return r.install(src)
 }
 
 const commandKey = `shell\open\command`
@@ -139,12 +138,13 @@ func launchURL() string {
 }
 func desktop(u string) {
 	dir, _ := os.UserCacheDir()
-	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(dir, "PeopleAI", "View"), WindowOptions: web.WindowOptions{Title: "人民的AI", Width: 620, Height: 700, Center: true}})
+	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(dir, "PeopleAI", "View"), WindowOptions: web.WindowOptions{Title: "人民的AI", Width: 612, Height: 650, IconId: 1, Center: true}})
 	if w == nil {
 		windows.MessageBox(0, windows.StringToUTF16Ptr("无法启动窗口，请检查系统网页运行环境。"), windows.StringToUTF16Ptr("人民的AI"), 0)
 		return
 	}
 	defer w.Destroy()
+	setupFrame(w)
 	if startupError == "" {
 		done := make(chan struct{})
 		defer close(done)
@@ -168,7 +168,9 @@ func desktop(u string) {
 						w.Dispatch(func() {
 							hw := uintptr(w.Window())
 							dll := windows.NewLazySystemDLL("user32.dll")
-							dll.NewProc("ShowWindow").Call(hw, 9)
+							if minimized, _, _ := dll.NewProc("IsIconic").Call(hw); minimized != 0 {
+								dll.NewProc("ShowWindow").Call(hw, 9)
+							}
 							dll.NewProc("SetForegroundWindow").Call(hw)
 						})
 					}

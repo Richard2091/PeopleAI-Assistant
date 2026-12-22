@@ -165,6 +165,24 @@ func hash(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 type snapshot struct {
 	Before, After string
 	Missing       bool
+	Pending       string `json:",omitempty"`
+	Restored      string `json:",omitempty"`
+}
+
+func (s settings) currentModel() string {
+	b, _ := read(s.config())
+	if name := readModel(b); name != "" {
+		return name
+	}
+	return "gpt-6.3-astra"
+}
+
+func readModel(b []byte) string {
+	var doc struct{ Model string }
+	if toml.Unmarshal(bytes.TrimPrefix(b, []byte{239, 187, 191}), &doc) == nil && modelPattern.MatchString(doc.Model) {
+		return doc.Model
+	}
+	return ""
 }
 
 func (s settings) backup() string  { return filepath.Join(s.Data, "original.bak") }
@@ -206,7 +224,7 @@ func (s settings) apply(key, model string) error {
 	if e = atomic(s.backup(), old, 0600); e != nil {
 		return e
 	}
-	rec, _ := json.Marshal(snapshot{hash(old), hash(next), old == nil})
+	rec, _ := json.Marshal(snapshot{Before: hash(old), After: hash(next), Missing: old == nil})
 	if e = atomic(s.state(), rec, 0600); e != nil {
 		return e
 	}
@@ -222,6 +240,57 @@ func (s settings) apply(key, model string) error {
 	}
 	return nil
 }
+
+// 只接受能逐字重建的接入变更。原始备份始终保留首次接入前的内容，
+// 摘要对应从该备份生成的版本，其他工具改动的独立表在当前文件中保留。
+func (s settings) restoreSource(a snapshot, old, cur []byte) ([]byte, error) {
+	if h := hash(cur); h == a.After || h == a.Pending {
+		return old, nil
+	}
+	conflict := errors.New("接入配置已被其他程序修改。为保留修改，请对照原配置备份手动合并。")
+	model := readModel(cur)
+	if model == "" {
+		return nil, conflict
+	}
+	expected, e := configure(old, s.helper(), model)
+	if e != nil || (hash(expected) != a.After && hash(expected) != a.Pending) {
+		return nil, conflict
+	}
+	// 仅在托管段仍完整、原有顶层字段没有移动时移除追加的服务段并还原文件头。
+	split := bytes.LastIndex(expected, []byte("\n[model_providers."+provider+"]\n"))
+	if split < 0 || !bytes.HasSuffix(cur, expected[split:]) {
+		return nil, conflict
+	}
+	prefix := func(b []byte) []byte {
+		var p ast.Parser
+		data := bytes.TrimPrefix(b, []byte{239, 187, 191})
+		p.Reset(data)
+		for p.NextExpression() {
+			x := p.Expression()
+			if x.Kind == ast.Table || x.Kind == ast.ArrayTable {
+				it := x.Key()
+				if !it.Next() {
+					break
+				}
+				end := len(b) - len(data) + int(it.Node().Raw.Offset)
+				return b[:bytes.LastIndexByte(b[:end], '\n')+1]
+			}
+		}
+		return b
+	}
+	before, after := prefix(old), prefix(expected[:split])
+	body := cur[:len(cur)-(len(expected)-split)]
+	if !bytes.Equal(prefix(body), after) {
+		return nil, conflict
+	}
+	restored := bytes.Join([][]byte{before, body[len(after):]}, nil)
+	check, e := configure(restored, s.helper(), model)
+	if e != nil || !bytes.Equal(check, cur) {
+		return nil, conflict
+	}
+	return restored, nil
+}
+
 func (s settings) restore() error {
 	lock := filepath.Join(s.Data, "lock")
 	if os.Mkdir(lock, 0700) != nil {
@@ -241,17 +310,31 @@ func (s settings) restore() error {
 	if e != nil {
 		return e
 	}
-	if hash(cur) == a.After {
-		if a.Missing {
+	if hash(cur) != a.Before && (a.Restored == "" || hash(cur) != a.Restored) {
+		restored, err := s.restoreSource(a, old, cur)
+		if err != nil {
+			return err
+		}
+		// 凭据清理失败时仍可重试，不重复覆盖外部编辑。
+		if !bytes.Equal(restored, old) {
+			a.Restored = hash(restored)
+			record, _ := json.Marshal(a)
+			if atomic(s.state(), record, 0600) != nil {
+				return diskErr
+			}
+		}
+		now, err := read(s.config())
+		if err != nil || !bytes.Equal(now, cur) {
+			return diskErr
+		}
+		if a.Missing && len(restored) == 0 {
 			e = os.Remove(s.config())
 		} else {
-			e = atomic(s.config(), old, 0600)
+			e = atomic(s.config(), restored, 0600)
 		}
 		if e != nil {
 			return diskErr
 		}
-	} else if hash(cur) != a.Before {
-		return errors.New("配置已被其他程序修改。为保留修改，请对照原配置备份手动合并。")
 	}
 	if e = keyring.Delete(service, s.account()); e != nil && !errors.Is(e, keyring.ErrNotFound) {
 		return errors.New("配置已恢复，凭据清理失败，请再次点击恢复。")
@@ -267,22 +350,21 @@ func validKey(v string) bool {
 	return len(v) >= 8 && len(v) <= 2048 && !strings.ContainsAny(v, " \t\r\n\x00")
 }
 
-// 更换密钥时保留第一次接入前的备份，外部修改会中止更新。
+// 更换密钥时保留第一次接入前的备份，接入字段冲突时中止更新。
 func (s settings) importKey(key string) error {
 	if !validKey(key) {
 		return unsafeConfig
 	}
 	if _, e := os.Stat(s.state()); os.IsNotExist(e) {
-		model := "gpt-6.3-astra"
-		b, e := read(s.config())
-		if e != nil {
-			return e
-		}
-		var doc struct{ Model string }
-		if toml.Unmarshal(bytes.TrimPrefix(b, []byte{239, 187, 191}), &doc) == nil && modelPattern.MatchString(doc.Model) {
-			model = doc.Model
-		}
-		return s.apply(key, model)
+		return s.apply(key, s.currentModel())
+	}
+	return s.update(key, "")
+}
+
+// 修改默认模型时保留首次接入前的备份。中途退出仍可从新旧两种受管状态恢复。
+func (s settings) update(key, model string) error {
+	if (key != "" && !validKey(key)) || (model != "" && !modelPattern.MatchString(model)) || (key == "" && model == "") {
+		return unsafeConfig
 	}
 	lock := filepath.Join(s.Data, "lock")
 	if os.Mkdir(lock, 0700) != nil {
@@ -295,11 +377,60 @@ func (s settings) importKey(key string) error {
 		return diskErr
 	}
 	cur, e := read(s.config())
-	if e != nil || hash(cur) != a.After {
-		return errors.New("其他程序已修改配置，为保护你的设置，已停止更换密钥。")
+	if e != nil {
+		return e
 	}
-	if keyring.Set(service, s.account(), key) != nil {
+	old, e := read(s.backup())
+	if e != nil || old == nil || hash(old) != a.Before {
+		return errors.New("原配置备份不完整，已停止更新。")
+	}
+	base, e := s.restoreSource(a, old, cur)
+	if e != nil {
+		return e
+	}
+	var changed bool
+	var written string
+	if model != "" && model != readModel(cur) {
+		next, e := configure(base, s.helper(), model)
+		if e != nil {
+			return e
+		}
+		prev, e := configure(old, s.helper(), readModel(cur))
+		if e != nil {
+			return e
+		}
+		canonical, e := configure(old, s.helper(), model)
+		if e != nil {
+			return e
+		}
+		a.After, a.Pending = hash(prev), hash(canonical)
+		written = hash(next)
+		b, _ := json.Marshal(a)
+		if atomic(s.state(), b, 0600) != nil {
+			return diskErr
+		}
+		now, e := read(s.config())
+		if e != nil || !bytes.Equal(now, cur) || atomic(s.config(), next, 0600) != nil {
+			_ = atomic(s.state(), r, 0600)
+			return diskErr
+		}
+		changed = true
+	}
+	if key != "" && keyring.Set(service, s.account(), key) != nil {
+		if changed {
+			now, e := read(s.config())
+			if e != nil || hash(now) != written || atomic(s.config(), cur, 0600) != nil {
+				return diskErr
+			}
+			_ = atomic(s.state(), r, 0600)
+		}
 		return errors.New("无法保存密钥，请检查系统凭据库。")
+	}
+	if changed {
+		a.After, a.Pending = a.Pending, ""
+		b, _ := json.Marshal(a)
+		// 写入最终记录失败时，双摘要记录仍然有效。
+		_ = atomic(s.state(), b, 0600)
 	}
 	return nil
 }

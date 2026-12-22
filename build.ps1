@@ -2,6 +2,8 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $env:CGO_ENABLED='0'
 New-Item -ItemType Directory dist -Force | Out-Null
+go run ./cmd/icons
+if ($LASTEXITCODE) {throw '生成系统图标失败'}
 foreach ($platform in 'windows','darwin') {
   foreach ($arch in 'amd64','arm64') {
     $env:GOOS=$platform

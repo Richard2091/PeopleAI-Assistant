@@ -1,4 +1,5 @@
 dist/
+logo_windows_*.syso
 *.exe
 *.app/
 *.zip

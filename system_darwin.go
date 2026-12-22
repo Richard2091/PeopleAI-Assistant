@@ -11,8 +11,9 @@ import (
 	"github.com/ebitengine/purego/objc"
 )
 
-func quiet(c *exec.Cmd) {}
-func launchURL() string { return "" }
+func quiet(c *exec.Cmd)             {}
+func manage(settings) (bool, error) { return false, nil }
+func launchURL() string             { return "" }
 
 // 保留系统的隔离属性。应用已经在应用程序目录内时直接注册，不替换其他副本。
 func install() error {
@@ -32,7 +33,7 @@ func install() error {
 	if os.MkdirAll(apps, 0755) != nil {
 		return installErr
 	}
-	dst := filepath.Join(apps, "人民的AI助手.app")
+	dst := filepath.Join(apps, "人民的AI.app")
 	if st, err := os.Lstat(dst); err == nil {
 		if !st.IsDir() || !sameBundle(source, dst) {
 			return conflictErr
@@ -57,7 +58,7 @@ func install() error {
 }
 
 func sameBundle(src, dst string) bool {
-	for _, file := range []string{"Contents/Info.plist", "Contents/MacOS/PeopleAI"} {
+	for _, file := range []string{"Contents/Info.plist", "Contents/MacOS/PeopleAI", "Contents/Resources/PeopleAI.icns"} {
 		a, err := os.ReadFile(filepath.Join(src, file))
 		if err != nil || len(a) == 0 {
 			return false
@@ -127,7 +128,9 @@ func desktop(u string) {
 	delegate := objc.ID(d).Send(sel("new"))
 	app.Send(sel("setDelegate:"), delegate)
 	frame := rect{0, 0, 560, 650}
-	win = cls("NSWindow").Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"), frame, uintptr(15), uintptr(2), false)
+	win = cls("NSWindow").Send(sel("alloc")).Send(sel("initWithContentRect:styleMask:backing:defer:"), frame, uintptr(15|1<<15), uintptr(2), false)
+	win.Send(sel("setTitleVisibility:"), uintptr(1))
+	win.Send(sel("setTitlebarAppearsTransparent:"), true)
 	win.Send(sel("setTitle:"), str("人民的AI"))
 	win.Send(sel("center"))
 	config := cls("WKWebViewConfiguration").Send(sel("new"))

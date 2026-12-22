@@ -52,6 +52,16 @@ func TestDesktopBridge(t *testing.T) {
 		}
 		return rr.Body.String()
 	}
+	if suffix, id := box.status(); suffix != "" || id == "" {
+		t.Fatal("等待接收时状态错误")
+	} else {
+		box.take(id)
+	}
+	call("POST", endpoint, c, 409)
+	if _, id := box.status(); id != "" {
+		t.Fatal("未取消等待")
+	}
+	box.launch("peopleai://configure/" + c)
 	call("OPTIONS", endpoint, c, 204)
 	call("GET", "https://example.invalid", c, 403)
 	if call("GET", endpoint, c, 200) != hash([]byte(c)) {
@@ -60,14 +70,14 @@ func TestDesktopBridge(t *testing.T) {
 	call("POST", endpoint, "other", 409)
 	call("POST", endpoint, c, 204)
 	call("POST", endpoint, c, 409)
-	suffix, id := box.pending(false, "")
+	suffix, id := box.status()
 	if suffix != "1234" {
 		t.Fatal("suffix")
 	}
-	if k, _ := box.pending(true, "wrong"); k != "" {
+	if k := box.take("wrong"); k != "" {
 		t.Fatal("wrong request")
 	}
-	if k, _ := box.pending(true, id); k != "sk-demo-only-1234" {
+	if k := box.take(id); k != "sk-demo-only-1234" {
 		t.Fatal("missing")
 	}
 	call("POST", endpoint, c, 409)

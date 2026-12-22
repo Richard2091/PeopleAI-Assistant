@@ -21,9 +21,9 @@ func TestLocalDesktopHandshake(t *testing.T) {
 	fmt.Println("ready")
 	for i := 0; i < 200; i++ {
 		time.Sleep(100 * time.Millisecond)
-		suffix, id := incoming.pending(false, "")
+		suffix, id := incoming.status()
 		if suffix != "" {
-			key, _ := incoming.pending(true, id)
+			key := incoming.take(id)
 			if key != "sk-demo-only-1234" {
 				t.Fatal("unexpected")
 			}
