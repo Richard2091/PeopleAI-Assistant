@@ -107,24 +107,6 @@ func TestAccess(t *testing.T) {
 		t.Fatal("exposed request token")
 	}
 }
-func TestZH(t *testing.T) {
-	tool := os.Getenv("TEST_ZH")
-	if tool == "" {
-		t.Skip("optional upstream executable")
-	}
-	d := filepath.Join(t.TempDir(), "leveldb")
-	os.Mkdir(d, 0700)
-	if e := runZH(tool, d); e != nil {
-		t.Fatal(e)
-	}
-	b, _ := filepath.Glob(d + ".bak.*")
-	if len(b) != 1 {
-		t.Fatal("missing cache backup")
-	}
-	if _, e := os.Stat(filepath.Join(d, "CURRENT")); e != nil {
-		t.Fatal(e)
-	}
-}
 func TestOfficialConfig(t *testing.T) {
 	cli := os.Getenv("TEST_CODEX")
 	if cli == "" {

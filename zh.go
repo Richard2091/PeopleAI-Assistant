@@ -1,25 +1,25 @@
 package main
 
 import (
-	"context"
+	"bytes"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/syndtr/goleveldb/leveldb"
+	"github.com/syndtr/goleveldb/leveldb/opt"
+	"github.com/syndtr/goleveldb/leveldb/storage"
+	"github.com/syndtr/goleveldb/leveldb/util"
 	"io"
-	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
-
-var hashes = map[string]string{
-	"windows-amd64": "bb4b8a8b8135b0879c6b5fed501793b6b2931b44c56dcf0767d9261cc96deb0d",
-	"windows-arm64": "d9e61acd770f355349922f073910e7768afc53ed42a74fe2982c55749e36ca61",
-	"darwin-arm64":  "7e12713cffac6cc5e84e80d9587b9404428b4f5a261047a4e2c9b97632d6af8e",
-	"darwin-amd64":  "f84a862ef55ffdc0d092a6cb89af7ef991f138aabd86b7175d2ce0e18d8a9530",
-}
 
 func caches() []string {
 	var roots, dbs []string
@@ -44,96 +44,295 @@ func caches() []string {
 	}
 	return dbs
 }
-func pluginName() string {
-	n := "codex-offline-zh-" + runtime.GOOS + "-" + runtime.GOARCH
-	if runtime.GOOS == "windows" {
-		n += ".exe"
+
+const (
+	origin      = "_app://-\x00\x01"
+	evaluations = "statsig.cached.evaluations."
+	modified    = "statsig.last_modified_time.evaluations"
+	stable      = "statsig.stable_id.685440364"
+)
+
+var invalidCache = errors.New("无法识别语言缓存格式，请检查客户端版本。")
+var busyCache = errors.New("无法锁定缓存，请彻底退出桌面客户端并检查目录权限。")
+
+// Statsig 将标识串按 31 进制累加。固定后缀的乘数和余数已预先计算。
+func evaluationName(id, user string) string {
+	var h uint32
+	for _, c := range utf16.Encode([]rune("uid:" + user + "|cids:source_surface_stable_id-" + id + ",stableID-" + id + "|")) {
+		h = h*31 + uint32(c)
 	}
-	return n
+	return evaluations + strconv.FormatUint(uint64(h*2369433985+685440364), 10)
 }
-func verified(path string) bool {
-	st, e := os.Lstat(path)
-	if e != nil || !st.Mode().IsRegular() || st.Size() > 32<<20 {
-		return false
+
+type zhObject = map[string]any
+
+func decodeZH(raw []byte, dst any) error {
+	if len(raw) < 2 {
+		return invalidCache
 	}
-	data, e := os.ReadFile(path)
-	return e == nil && hash(data) == hashes[runtime.GOOS+"-"+runtime.GOARCH]
+	var s string
+	switch raw[0] {
+	case 1:
+		var b strings.Builder
+		for _, v := range raw[1:] {
+			b.WriteRune(rune(v))
+		}
+		s = b.String()
+	case 0:
+		if len(raw)%2 == 0 {
+			return invalidCache
+		}
+		units := make([]uint16, len(raw)/2)
+		for i := range units {
+			units[i] = binary.LittleEndian.Uint16(raw[1+2*i:])
+		}
+		s = string(utf16.Decode(units))
+	default:
+		return invalidCache
+	}
+	return parseZH(s, dst)
 }
-func (s settings) plugin() (string, error) {
-	path := filepath.Join(s.Data, pluginName())
-	if verified(path) {
-		return path, nil
-	}
-	if os.MkdirAll(s.Data, 0700) != nil {
-		return "", diskErr
-	}
-	var data []byte
-	if exe, e := os.Executable(); e == nil {
-		local := filepath.Join(filepath.Dir(exe), pluginName())
-		if verified(local) {
-			data, _ = os.ReadFile(local)
-		}
-	}
-	if data == nil {
-		cl := http.Client{Timeout: 90 * time.Second}
-		resp, e := cl.Get("https://github.com/fengfengzhidao/codex-offline-zh/releases/download/v0.2.0/" + pluginName())
-		fail := errors.New("下载失败，请检查网络或按说明放入离线组件。")
-		if e != nil {
-			return "", fail
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			return "", fail
-		}
-		data, e = io.ReadAll(io.LimitReader(resp.Body, 32<<20))
-		if e != nil {
-			return "", fail
-		}
-	}
-	if hash(data) != hashes[runtime.GOOS+"-"+runtime.GOARCH] {
-		return "", errors.New("中文组件校验失败，已停止。")
-	}
-	return path, atomic(path, data, 0700)
-}
-func runZH(path, dir string) error {
-	if !verified(path) {
-		return errors.New("组件校验失败。")
-	}
-	home, e := os.MkdirTemp("", "peopleai-zh-*")
-	if e != nil {
-		return diskErr
-	}
-	defer os.RemoveAll(home)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "--manual", "--no-pause", "--db", dir)
-	cmd.Dir = home
-	// Explicit cache path and empty home keep account files outside plugin discovery.
-	cmd.Env = []string{"HOME=" + home, "USERPROFILE=" + home, "TEMP=" + home, "TMP=" + home, "TMPDIR=" + home}
-	if runtime.GOOS == "windows" {
-		cmd.Env = append(cmd.Env, "SystemRoot="+os.Getenv("SystemRoot"))
-	}
-	quiet(cmd)
-	if cmd.Run() != nil {
-		return errors.New("中文组件未完成，请彻底退出客户端，再检查缓存目录权限。")
+func parseZH(s string, dst any) error {
+	d := json.NewDecoder(strings.NewReader(s))
+	d.UseNumber()
+	if d.Decode(dst) != nil || d.Decode(new(any)) != io.EOF {
+		return invalidCache
 	}
 	return nil
+}
+func putZH(batch *leveldb.Batch, name string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return invalidCache
+	}
+	data := append([]byte{1}, b...)
+	if bytes.IndexFunc(b, func(r rune) bool { return r > 127 }) >= 0 {
+		data = []byte{0}
+		for _, u := range utf16.Encode([]rune(string(b))) {
+			data = binary.LittleEndian.AppendUint16(data, u)
+		}
+	}
+	batch.Put([]byte(origin+name), data)
+	return nil
+}
+func readZH(db *leveldb.DB, name string, dst any) error {
+	b, e := db.Get([]byte(origin+name), nil)
+	if e == leveldb.ErrNotFound {
+		return nil
+	}
+	if e != nil {
+		return invalidCache
+	}
+	return decodeZH(b, dst)
+}
+func zhChild(m zhObject, key string, defaults zhObject) (zhObject, error) {
+	v, exists := m[key]
+	if !exists {
+		m[key] = defaults
+		return defaults, nil
+	}
+	obj, ok := v.(zhObject)
+	if !ok {
+		return nil, invalidCache
+	}
+	return obj, nil
+}
+
+func enableLanguage(record zhObject, id string, now int64) error {
+	payload := zhObject{"hash_used": "djb2", "feature_gates": zhObject{}, "dynamic_configs": zhObject{}, "sdkParams": zhObject{}, "generator": "PeopleAI"}
+	if value, exists := record["data"]; exists {
+		s, ok := value.(string)
+		payload = nil
+		if !ok || parseZH(s, &payload) != nil || payload == nil {
+			return invalidCache
+		}
+	}
+	layers, e := zhChild(payload, "layer_configs", zhObject{})
+	if e != nil {
+		return e
+	}
+	for _, key := range []string{"72216192", "4269166702"} {
+		layer, e := zhChild(layers, key, zhObject{"name": key, "group": "local", "rule_id": "local", "is_device_based": false, "secondary_exposures": []any{}, "undelegated_secondary_exposures": []any{}})
+		if e != nil {
+			return e
+		}
+		values, e := zhChild(layer, "value", zhObject{})
+		if e != nil {
+			return e
+		}
+		values["enable_i18n"] = true
+		values["locale_source"] = "SYSTEM"
+	}
+	payload["time"], payload["has_updates"] = now, true
+	data, e := json.Marshal(payload)
+	if e != nil {
+		return invalidCache
+	}
+	record["data"], record["receivedAt"], record["source"] = string(data), now, "Network"
+	if record["stableID"] == nil {
+		record["stableID"] = id
+	}
+	if _, ok := record["fullUserHash"]; !ok {
+		record["fullUserHash"] = nil
+	}
+	return nil
+}
+
+func updateLanguage(db *leveldb.DB) error {
+	batch := new(leveldb.Batch)
+	var id string
+	if e := readZH(db, stable, &id); e != nil {
+		return e
+	}
+	if id == "" {
+		var b [16]byte
+		rand.Read(b[:])
+		b[6] = b[6]&15 | 64
+		b[8] = b[8]&63 | 128
+		id = fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+		if e := putZH(batch, stable, id); e != nil {
+			return e
+		}
+	}
+	times := zhObject{}
+	if readZH(db, modified, &times) != nil || times == nil {
+		return invalidCache
+	}
+	names := map[string]bool{evaluationName(id, ""): true, evaluationName(id, "ua-"+id): true}
+	for k := range times {
+		if strings.HasPrefix(k, evaluations) {
+			names[k] = true
+		}
+	}
+	it := db.NewIterator(util.BytesPrefix([]byte(origin+evaluations)), nil)
+	for it.Next() {
+		names[string(it.Key()[len(origin):])] = true
+	}
+	it.Release()
+	if it.Error() != nil {
+		return invalidCache
+	}
+	now := time.Now().UnixMilli()
+	for name := range names {
+		row := zhObject{}
+		if readZH(db, name, &row) != nil || row == nil {
+			return invalidCache
+		}
+		if e := enableLanguage(row, id, now); e != nil {
+			return e
+		}
+		if e := putZH(batch, name, row); e != nil {
+			return e
+		}
+		times[name] = now
+	}
+	if e := putZH(batch, modified, times); e != nil {
+		return e
+	}
+	if db.Write(batch, &opt.WriteOptions{Sync: true}) != nil {
+		return diskErr
+	}
+	return nil
+}
+
+func backupLanguage(dir string, entries []os.DirEntry) (string, error) {
+	tmp, e := os.MkdirTemp(filepath.Dir(dir), ".peopleai-backup-")
+	if e != nil {
+		return "", diskErr
+	}
+	defer os.RemoveAll(tmp)
+	for _, entry := range entries {
+		if entry.Name() == "LOCK" {
+			continue
+		}
+		if copyCacheFile(filepath.Join(dir, entry.Name()), filepath.Join(tmp, entry.Name())) != nil {
+			return "", diskErr
+		}
+	}
+	dst := dir + ".bak." + time.Now().Format("20060102-150405.000000000")
+	if os.Rename(tmp, dst) != nil {
+		return "", diskErr
+	}
+	return dst, nil
+}
+func copyCacheFile(src, dst string) error {
+	in, e := os.Open(src)
+	if e != nil {
+		return e
+	}
+	defer in.Close()
+	out, e := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if e != nil {
+		return e
+	}
+	_, e = io.Copy(out, in)
+	return errors.Join(e, out.Sync(), out.Close())
+}
+func localizeDir(dir string) (string, error) {
+	info, e := os.Lstat(dir)
+	if e != nil || !info.IsDir() {
+		return "", invalidCache
+	}
+	entries, e := os.ReadDir(dir)
+	if e != nil {
+		return "", diskErr
+	}
+	for _, f := range entries {
+		if !f.Type().IsRegular() {
+			return "", invalidCache
+		}
+	}
+	st, e := storage.OpenFile(dir, false)
+	if e != nil {
+		return "", busyCache
+	}
+	defer st.Close()
+	unlock, e := lockChromium(dir)
+	if e != nil {
+		return "", busyCache
+	}
+	defer unlock()
+	entries, e = os.ReadDir(dir)
+	if e != nil {
+		return "", diskErr
+	}
+	for _, f := range entries {
+		if !f.Type().IsRegular() {
+			return "", invalidCache
+		}
+	}
+	backup, e := backupLanguage(dir, entries)
+	if e != nil {
+		return "", e
+	}
+	db, e := leveldb.Open(st, &opt.Options{ErrorIfMissing: true, Strict: opt.StrictAll})
+	if e != nil {
+		return backup, invalidCache
+	}
+	e = updateLanguage(db)
+	if db.Close() != nil {
+		return backup, diskErr
+	}
+	return backup, e
 }
 func (s settings) localize() (string, error) {
 	dirs := caches()
 	if len(dirs) == 0 {
-		return "", errors.New("未检测到缓存。请先启动一次客户端，再从托盘或菜单彻底退出。")
+		return "", errors.New("未检测到缓存。请先启动一次桌面客户端，再彻底退出。")
 	}
-	path, e := s.plugin()
-	if e != nil {
-		return "", e
-	}
-	var done []string
-	for _, d := range dirs {
-		if e = runZH(path, d); e != nil {
-			return "", fmt.Errorf("已完成 %d 个目录。%w", len(done), e)
+	var backups []string
+	for i, d := range dirs {
+		path, e := localizeDir(d)
+		if path != "" {
+			backups = append(backups, path)
 		}
-		done = append(done, d)
+		if e != nil {
+			msg := fmt.Sprintf("已完成 %d/%d 个目录。%s", i, len(dirs), e)
+			if len(backups) > 0 {
+				msg += "\n备份位置：" + strings.Join(backups, "\n")
+			}
+			return "", errors.New(msg)
+		}
 	}
-	return "已备份并处理以下缓存，请重启客户端并检查界面语言。\n" + strings.Join(done, "\n"), nil
+	return "已启用中文，请重新打开客户端。如仍显示英文，请在语言设置中选择简体中文。\n备份位置：" + strings.Join(backups, "\n"), nil
 }

@@ -81,7 +81,7 @@ footer button{padding:8px}
 </div>
 <small class="note"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>自动备份原设置 · 密钥保存于系统凭据库</small>
 <button id="cancel" hidden>取消导入</button></section><div role="status" id="result"></div>
-<footer><div class="actions"><button id="more" aria-controls="extra" aria-expanded="false">更多设置</button><button data-run="zh">启用中文</button></div><span>测试版 0.4.1</span></footer>
+<footer><div class="actions"><button id="more" aria-controls="extra" aria-expanded="false">更多设置</button><button data-run="zh">启用中文</button></div><span>测试版 0.4.2</span></footer>
 <div id="extra" hidden>
  <div id="manual" class="settings">
     <label for="key">接口密钥</label>
@@ -130,7 +130,7 @@ const prompts={
  restore:['恢复原配置','请先退出 ChatGPT。恢复接入前的配置后，将移除本应用保存的密钥。','确认恢复'],
  apply:['备份并接入','请先退出 ChatGPT。应用会备份原配置，将密钥存入系统凭据库，并切换到人民的AI。','确认接入'],
  update:['保存配置','请先退出 ChatGPT。留空的密钥会保持不变，首次接入前的备份将保留。','确认保存'],
- zh:['启用中文','请先退出 ChatGPT。应用会下载并校验中文组件，备份语言缓存后启用离线中文。','确认启用']
+ zh:['启用中文','请先彻底退出桌面客户端。助手会备份本地缓存并离线启用中文，无需下载。','确认启用']
 }
 function ask(a){
  return new Promise(resolve=>{
