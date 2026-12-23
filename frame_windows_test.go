@@ -63,6 +63,9 @@ func TestVisibleCorners(t *testing.T) {
 		frameUser.NewProc("GetClientRect").Call(h, uintptr(unsafe.Pointer(&c)))
 		frameUser.NewProc("ClientToScreen").Call(h, uintptr(unsafe.Pointer(&pt)))
 		x, y := pt.X-r.Left, pt.Y-r.Top
+		if x != 0 || y != 0 || c.Right != r.Right-r.Left || c.Bottom != r.Bottom-r.Top {
+			t.Fatalf("客户区没有铺满窗口 %d %d %v %v", x, y, c, r)
+		}
 		frameUser.NewProc("GetWindowRgn").Call(h, region)
 		for _, side := range [][4]int32{{x, y, 1, 1}, {x + c.Right - 1, y, -1, 1}, {x, y + c.Bottom - 1, 1, -1}, {x + c.Right - 1, y + c.Bottom - 1, -1, -1}} {
 			n := int32(0)
@@ -77,5 +80,27 @@ func TestVisibleCorners(t *testing.T) {
 				t.Fatal("可见圆角过小或过大")
 			}
 		}
+	}
+}
+func TestArcCoverage(t *testing.T) {
+	for _, n := range []int32{22, 28, 33, 44, 66} {
+		edge, a := arcMask(n)
+		levels := map[uint32]bool{}
+		for i, v := range a {
+			x, y := int32(i)%n, int32(i)/n
+			if v != a[x*n+y] || v > 255 {
+				t.Fatal("圆角不对称")
+			}
+			if v != 0 && v != 255 {
+				levels[v] = true
+			}
+			if x >= edge[y] && v != 0 {
+				t.Fatal("半透明边缘覆盖了窗口内部")
+			}
+		}
+		if len(levels) < 8 {
+			t.Fatal("缺少边缘过渡")
+		}
+		t.Log(n, len(levels))
 	}
 }

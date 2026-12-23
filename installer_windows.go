@@ -87,7 +87,7 @@ func registerInstalled() error {
 			return nil
 		}
 	}
-	return install()
+	return installAt("")
 }
 func openInstalled(path string) error {
 	r, e := localRegistration()

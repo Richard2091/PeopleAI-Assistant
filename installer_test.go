@@ -13,7 +13,7 @@ func TestSetupBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		action string
 		code   int
-	}{{"info", 200}, {"open", 409}, {"apply", 400}, {"zh", 400}, {"restore", 400}} {
+	}{{"info", 200}, {"choose", 409}, {"open", 409}, {"apply", 400}, {"zh", 400}, {"restore", 400}} {
 		r := httptest.NewRequest("POST", "http://localhost/do", strings.NewReader(fmt.Sprintf(`{"action":"%s"}`, tc.action)))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", "http://localhost")

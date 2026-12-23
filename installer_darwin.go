@@ -64,13 +64,20 @@ func planInstall() (*installer, error) {
 	if filepath.Dir(src) == apps || filepath.Dir(src) == "/Applications" {
 		return nil, nil
 	}
-	dst := filepath.Join(apps, "人民的AI.app")
+	dst := savedBundle(home)
+	if src == dst {
+		return nil, nil
+	}
+	return inspectBundle(src, dst)
+}
+func inspectBundle(src, dst string) (*installer, error) {
 	p := &installer{path: dst}
 	if f, e := os.Lstat(dst); os.IsNotExist(e) {
 		return p, nil
 	} else if e != nil || !f.IsDir() {
 		return nil, conflictErr
 	}
+	var e error
 	p.previous, e = bundleVersion(dst)
 	if e != nil {
 		return nil, e
@@ -84,7 +91,7 @@ func planInstall() (*installer, error) {
 	}
 	return p, nil
 }
-func registerInstalled() error { return install() }
+func registerInstalled() error { return installAt("") }
 func openInstalled(path string) error {
 	if v, e := bundleVersion(path); e != nil || v != version {
 		return conflictErr

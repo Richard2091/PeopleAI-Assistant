@@ -36,7 +36,28 @@ func localRegistration() (registration, error) {
 	if err != nil || !filepath.IsAbs(programs) {
 		return registration{}, installErr
 	}
-	return registration{filepath.Join(dir, "Programs", "PeopleAI", "PeopleAI.exe"), filepath.Join(programs, appName+".lnk"), registry.CURRENT_USER, protocolPath, uninstallPath}, nil
+	r := registration{filepath.Join(dir, "Programs", "PeopleAI", "PeopleAI.exe"), filepath.Join(programs, appName+".lnk"), registry.CURRENT_USER, protocolPath, uninstallPath}
+	return r.resolveLocation()
+}
+
+func (r registration) resolveLocation() (registration, error) {
+	k, e := registry.OpenKey(r.hive, r.uninstall, registry.QUERY_VALUE)
+	if errors.Is(e, registry.ErrNotExist) {
+		return r, nil
+	}
+	if e != nil {
+		return r, installErr
+	}
+	defer k.Close()
+	dir, _, e := k.GetStringValue("InstallLocation")
+	if e != nil || !validInstallDir(dir) {
+		return r, conflictErr
+	}
+	r.exe = filepath.Join(dir, "PeopleAI.exe")
+	if ok, e := r.ownsUninstall(); e != nil || !ok {
+		return r, conflictErr
+	}
+	return r, nil
 }
 
 func (r registration) uninstallCommand() string { return fmt.Sprintf("\"%s\" --uninstall", r.exe) }
@@ -241,8 +262,8 @@ func removeAfterExit(exe string) error {
 	}
 	script := `
 $ErrorActionPreference='Stop'
-$exe=[IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'),'Programs','PeopleAI','PeopleAI.exe')
-if ($exe -ne $env:PEOPLEAI_REMOVE_PATH) {exit 1}
+$exe=$env:PEOPLEAI_REMOVE_PATH
+if (![IO.Path]::IsPathRooted($exe) -or [IO.Path]::GetFileName($exe) -ne 'PeopleAI.exe' -or [IO.Path]::GetFileName([IO.Path]::GetDirectoryName($exe)) -ne 'PeopleAI') {exit 1}
 $p=$null
 try {$p=[Diagnostics.Process]::GetProcessById([int]$env:PEOPLEAI_REMOVE_PID)} catch [ArgumentException] {}
 if ($p -and !$p.WaitForExit(30000)) {exit 1}

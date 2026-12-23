@@ -170,3 +170,54 @@ func TestUpgradeLegacy(t *testing.T) {
 		t.Fatal("旧协议未迁移")
 	}
 }
+func TestCustomInstallLocation(t *testing.T) {
+	dir := t.TempDir()
+	exe, e := windowsDestination(filepath.Join(dir, "中文 路径"))
+	if e != nil || exe != filepath.Join(dir, "中文 路径", "PeopleAI", "PeopleAI.exe") {
+		t.Fatal(exe, e)
+	}
+	if same, e := windowsDestination(filepath.Dir(exe)); e != nil || same != exe {
+		t.Fatal("重复创建子目录")
+	}
+	for _, invalid := range []string{"relative", `\\server\share`} {
+		if _, e := windowsDestination(invalid); e == nil {
+			t.Fatal(invalid)
+		}
+	}
+	base := fmt.Sprintf("Software\\PeopleAI-Test-%d-%d", os.Getpid(), time.Now().UnixNano())
+	r := registration{exe, filepath.Join(dir, "人民的AI.lnk"), registry.CURRENT_USER, base + "\\protocol", base + "\\uninstall"}
+	defer registry.DeleteKey(r.hive, base)
+	src, _ := os.Executable()
+	if e = r.install(src); e != nil {
+		t.Fatal(e)
+	}
+	defer func() {
+		if ok, _ := r.ownsUninstall(); ok {
+			r.unregister()
+		}
+	}()
+	if _, e = windowsDestination(filepath.Dir(exe)); e == nil {
+		t.Fatal("同名程序未拒绝")
+	}
+	baseRegistration := r
+	baseRegistration.exe = filepath.Join(dir, "默认", "PeopleAI.exe")
+	resolved, e := baseRegistration.resolveLocation()
+	if e != nil || resolved.exe != exe {
+		t.Fatal("未找到用户选择的位置", e)
+	}
+	if e = resolved.install(src); e != nil {
+		t.Fatal(e)
+	}
+	if ok, e := resolved.menu(false); !ok || e != nil {
+		t.Fatal("快捷方式错误")
+	}
+	if ok, e := checkProtocol(resolved.hive, resolved.protocol, exe); !ok || e != nil {
+		t.Fatal("协议错误")
+	}
+	if e = resolved.unregister(); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = os.Stat(baseRegistration.exe); !os.IsNotExist(e) {
+		t.Fatal("默认路径不应有副本")
+	}
+}

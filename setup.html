@@ -7,10 +7,11 @@ h1{font-size:26px;margin:17px 0 4px}p{margin:0;color:#567278;font-size:14px}
 article{margin:26px 0 16px;padding:20px;text-align:left;background:white;border-radius:18px;border:1px solid #dfece8;box-shadow:0 8px 26px #29544c08}
 small{display:block;color:#567278;font-size:13px}strong{font-weight:500;overflow-wrap:anywhere;display:block;margin:4px 0 14px;padding-bottom:14px;border-bottom:1px solid #e6eeec}
 #note{min-height:48px;font-size:14px}#go{background:#067967;color:white;font-weight:600;width:100%;border-radius:13px;padding:13px;margin:10px 0}#go:hover{background:#066958}#go:disabled{opacity:.6;cursor:wait}progress{width:100%;height:8px;accent-color:#007d6c}#note.error{color:#ac390f}
+#choose{color:#006e60;border:1px solid #b6dcd5;background:#f2fbf9;border-radius:9px;padding:5px 13px;font-size:13px;font-weight:600}#choose:hover{background:#dff5ef}.location{display:flex;align-items:center;justify-content:space-between}#path{font-size:14px;max-height:84px;overflow:auto;user-select:text}#choose:disabled{opacity:.55}
 </style>
 <header><button aria-label="最小化" id="min">−</button><button aria-label="关闭" id="close">×</button></header>
 <main><img src="/logo.svg" alt=""><h1 id="title">安装人民的AI</h1><p id="ver">正在检查本机版本…</p>
-<article><small>安装位置</small><strong id="path"></strong><small>仅为当前用户安装，支持从网页一键导入。<br>保留已有配置和密钥，不会自动切换接入设置。</small></article>
+<article><div class="location"><small>安装位置</small><button hidden id="choose">更改目录</button></div><strong id="path"></strong><small>仅为当前用户安装，支持从网页一键导入。<br>保留已有配置和密钥，不会自动切换接入设置。</small></article>
 <progress hidden id="bar"></progress><p role="status" id="note"></p>
 <button id="go" disabled>开始安装</button><small>安装完成后将自动打开助手</small></main>
 <script nonce="NONCE_HERE">
@@ -28,6 +29,13 @@ async function call(action){
  if(data.problem)throw Error(data.problem)
  return data
 }
+const choose=el('choose')
+choose.onclick=async()=>{
+ choose.disabled=go.disabled=true
+ try{const d=await call('choose');el('path').textContent=d.path;note.textContent='';note.className=''}
+ catch(e){note.textContent=e.message;note.className='error'}
+ finally{choose.disabled=go.disabled=false}
+}
 let step='info'
 async function next(){
  go.disabled=true;note.className=''
@@ -35,18 +43,19 @@ async function next(){
  if(step==='info'){
  const d=await call(step)
  el('path').textContent=d.path
+ choose.hidden=!!d.old
  el('ver').textContent=d.old?'当前版本 '+d.old+'　→　新版本 '+d.version:'版本 '+d.version
- if(d.old){el('title').textContent='升级人民的AI';go.textContent='立即升级';note.textContent='请先退出旧版助手。'}
+ if(d.old){el('title').textContent='升级人民的AI';go.textContent='立即升级';note.textContent='升级沿用原目录，请先退出旧版助手。'}
  step='install';go.disabled=false;return
  }
  if(step==='install'){
- bar.hidden=false;go.textContent='正在安装…';note.textContent='正在检查运行状态、复制文件并注册网页入口…'
+ choose.disabled=true;bar.hidden=false;go.textContent='正在安装…';note.textContent='正在检查运行状态、复制文件并注册网页入口…'
  await call(step);bar.value=1;step='open'
  el('title').textContent='安装完成';go.textContent='正在打开助手…';note.textContent='已安装到上方目录。'
  await new Promise(resolve=>setTimeout(resolve,850))
  }
  await call('open')
- }catch(e){bar.hidden=true;note.className='error';note.textContent=e.message;go.textContent=step==='open'?'打开助手':'重试';go.disabled=false}
+ }catch(e){choose.disabled=step!=='install';bar.hidden=true;note.className='error';note.textContent=e.message;go.textContent=step==='open'?'打开助手':'重试';go.disabled=false}
 }
 go.onclick=next;next()
 </script></html>

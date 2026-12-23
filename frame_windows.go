@@ -26,6 +26,14 @@ func setupFrame(w web.WebView) {
 	zoomed := user.NewProc("IsZoomed")
 	err := w.Bind("windowAction", func(action string) bool {
 		max, _, _ := zoomed.Call(hwnd)
+		if len(action) == 5 && action[:4] == "size" && action[4] >= '1' && action[4] <= '8' && max == 0 {
+			if down, _, _ := user.NewProc("GetAsyncKeyState").Call(1); down&0x8000 != 0 {
+				user.NewProc("ReleaseCapture").Call()
+				pos, _, _ := user.NewProc("GetMessagePos").Call()
+				post.Call(hwnd, 0xA1, uintptr(10+action[4]-'1'), pos)
+			}
+			return false
+		}
 		switch action {
 		case "min":
 			post.Call(hwnd, 0x112, 0xF020, 0)
@@ -80,6 +88,8 @@ func useCornerRegion(hwnd uintptr) {
 		cornerProc = windows.NewCallback(cornerMessage)
 	}
 	if ok, _, _ := subclass.Call(hwnd, cornerProc, 1, 0); ok != 0 {
+		surfaces[hwnd] = new(roundSurface)
+		frameUser.NewProc("SetWindowPos").Call(hwnd, 0, 0, 0, 0, 0, 0x37)
 		max, _, _ := frameUser.NewProc("IsZoomed").Call(hwnd)
 		refreshCorners(hwnd, max != 0)
 	}
@@ -87,11 +97,22 @@ func useCornerRegion(hwnd uintptr) {
 
 func cornerMessage(hwnd, msg, wp, lp, id, data uintptr) uintptr {
 	const wmSize, wmNcDestroy, wmDpiChanged = 5, 0x82, 0x2e0
+	// 普通窗口由网页铺满整个外框。最大化时交给系统处理工作区边界。
+	if msg == 0x83 {
+		if max, _, _ := frameUser.NewProc("IsZoomed").Call(hwnd); max == 0 {
+			return 0
+		}
+	}
 	if msg == wmNcDestroy {
+		delete(surfaces, hwnd)
 		unsubclass.Call(hwnd, cornerProc, id)
 	}
 	result, _, _ := nextMessage.Call(hwnd, msg, wp, lp)
 	switch msg {
+	case 0x47:
+		if s := surfaces[hwnd]; s != nil {
+			s.move(hwnd)
+		}
 	case wmSize:
 		if wp == 0 || wp == 2 {
 			refreshCorners(hwnd, wp == 2)
@@ -104,7 +125,12 @@ func cornerMessage(hwnd, msg, wp, lp, id, data uintptr) uintptr {
 }
 
 func refreshCorners(hwnd uintptr, max bool) {
+	s := surfaces[hwnd]
+	if s == nil {
+		return
+	}
 	if max {
+		s.hide()
 		setRegion.Call(hwnd, 0, 1)
 		return
 	}
@@ -112,41 +138,29 @@ func refreshCorners(hwnd uintptr, max bool) {
 	if ok, _, _ := windowRect.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 || r.Right <= r.Left || r.Bottom <= r.Top {
 		return
 	}
-	radius := int32(16)
+	radius := int32(22)
 	if getDPI.Find() == nil {
 		if dpi, _, _ := getDPI.Call(hwnd); dpi > 0 {
-			radius = int32((16*dpi + 48) / 96)
+			radius = int32((22*dpi + 48) / 96)
 		}
 	}
-	var client windows.Rect
-	var pt struct{ X, Y int32 }
-	if ok, _, _ := frameUser.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client))); ok == 0 {
-		return
+	width, height := r.Right-r.Left, r.Bottom-r.Top
+	var region uintptr
+	if radius > 0 && radius <= 132 && width > 2*radius && height > 2*radius && s.prepare(hwnd, radius) {
+		region = s.region(width, height)
 	}
-	if ok, _, _ := frameUser.NewProc("ClientToScreen").Call(hwnd, uintptr(unsafe.Pointer(&pt))); ok == 0 {
-		return
+	if region == 0 {
+		s.hide()
+		s.radius = 0
+		region, _, _ = makeRound.Call(0, 0, uintptr(width+1), uintptr(height+1), uintptr(2*radius), uintptr(2*radius))
 	}
-	left, top := pt.X-r.Left, pt.Y-r.Top
-	right, bottom := left+client.Right, top+client.Bottom
-	if left < 0 || top < 0 || client.Right <= 0 || client.Bottom <= 0 {
-		return
-	}
-	// 以客户区为基准裁角，再并回四边的原生缩放热区。
-	region, _, _ := makeRound.Call(uintptr(left), uintptr(top), uintptr(right+1), uintptr(bottom+1), uintptr(2*radius), uintptr(2*radius))
 	if region == 0 {
 		return
 	}
-	for _, box := range [][4]int32{{0, top + radius, r.Right - r.Left, bottom - radius}, {left + radius, 0, right - radius, r.Bottom - r.Top}} {
-		if box[0] >= box[2] || box[1] >= box[3] {
-			continue
-		}
-		strip, _, _ := frameGDI.NewProc("CreateRectRgn").Call(uintptr(box[0]), uintptr(box[1]), uintptr(box[2]), uintptr(box[3]))
-		if strip != 0 {
-			frameGDI.NewProc("CombineRgn").Call(region, region, strip, 2)
-			deleteRegion.Call(strip)
-		}
-	}
 	if ok, _, _ := setRegion.Call(hwnd, region, 1); ok == 0 {
 		deleteRegion.Call(region)
+		s.hide()
+		return
 	}
+	s.move(hwnd)
 }

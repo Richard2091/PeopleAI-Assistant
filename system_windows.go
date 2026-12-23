@@ -15,10 +15,22 @@ import (
 )
 
 func quiet(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
-func install() error {
+func installAt(target string) error {
 	r, err := localRegistration()
 	if err != nil {
 		return installErr
+	}
+	if target != "" && !strings.EqualFold(target, r.exe) {
+		if !validInstallDir(filepath.Dir(target)) || filepath.Base(target) != "PeopleAI.exe" {
+			return conflictErr
+		}
+		if owned, e := r.ownsUninstall(); e != nil || owned {
+			return conflictErr
+		}
+		if _, e := os.Lstat(r.exe); !os.IsNotExist(e) {
+			return conflictErr
+		}
+		r.exe = target
 	}
 	src, err := os.Executable()
 	if err != nil || strings.EqualFold(filepath.Base(src), "peopleai-helper.exe") {
@@ -159,6 +171,8 @@ func desktop(u string, setup bool) {
 	defer w.Destroy()
 	setupFrame(w)
 	if setup {
+		installerOwner.Store(uintptr(w.Window()))
+		defer installerOwner.Store(0)
 		go func() { <-setupDone; w.Dispatch(func() { w.Terminate() }) }()
 	} else if startupError == "" {
 		done := make(chan struct{})

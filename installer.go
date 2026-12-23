@@ -14,7 +14,7 @@ import (
 //go:embed setup.html
 var setupHTML []byte
 
-const version = "0.4.3"
+const version = "0.4.4"
 
 var setupDone = make(chan struct{})
 var runningErr = errors.New("请先退出已打开的人民的AI助手，再点击重试。无需关闭正在使用的聊天客户端。")
@@ -54,7 +54,7 @@ func (p *installer) run() error {
 	if legacyRunning() {
 		return runningErr
 	}
-	return install()
+	return installAt(p.path)
 }
 func (p *installer) serve(w http.ResponseWriter, action string) {
 	if !p.mu.TryLock() {
@@ -70,6 +70,16 @@ func (p *installer) serve(w http.ResponseWriter, action string) {
 	var e error
 	switch action {
 	case "info":
+	case "choose":
+		if p.ready || p.previous != "" {
+			w.WriteHeader(409)
+			return
+		}
+		var dest string
+		dest, e = chooseDestination()
+		if e == nil && dest != "" {
+			p.path = dest
+		}
 	case "install":
 		if !p.ready {
 			e = p.run()
@@ -89,6 +99,7 @@ func (p *installer) serve(w http.ResponseWriter, action string) {
 		w.WriteHeader(400)
 		return
 	}
+	resp["path"] = displayFolder(p.path)
 	if e != nil {
 		resp["problem"] = e.Error()
 	}

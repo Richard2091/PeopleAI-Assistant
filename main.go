@@ -24,6 +24,9 @@ import (
 //go:embed index.html
 var page []byte
 
+//go:embed resize.js
+var resizeJS []byte
+
 //go:embed logo.svg
 var logo []byte
 
@@ -137,6 +140,7 @@ func viewHandler(s settings, host, nonce string, quit chan struct{}, setup *inst
 			if setup != nil {
 				html = setupHTML
 			}
+			html = bytes.Replace(html, []byte("</script></html>"), append(append([]byte("\n"), resizeJS...), []byte("\n</script></html>")...), 1)
 			w.Write(bytes.ReplaceAll(html, []byte("NONCE_HERE"), []byte(hash([]byte(nonce)))))
 			return
 		}

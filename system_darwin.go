@@ -17,7 +17,7 @@ func manage(settings) (bool, error) { return false, nil }
 func launchURL() string             { return "" }
 
 // 保留系统的隔离属性。应用已经在应用程序目录内时直接注册，不替换其他副本。
-func install() error {
+func installAt(dst string) error {
 	exe, err := os.Executable()
 	if err != nil || !strings.HasSuffix(exe, ".app/Contents/MacOS/PeopleAI") {
 		return installErr
@@ -28,19 +28,22 @@ func install() error {
 	}
 	source := strings.TrimSuffix(exe, "/Contents/MacOS/PeopleAI")
 	apps := filepath.Join(home, "Applications")
-	if filepath.Dir(source) == apps || filepath.Dir(source) == "/Applications" {
+	if dst == "" && (filepath.Dir(source) == apps || filepath.Dir(source) == "/Applications" || source == savedBundle(home)) {
 		return registerBundle(source)
 	}
+	if !filepath.IsAbs(dst) || filepath.Base(dst) != "人民的AI.app" || dst == source {
+		return conflictErr
+	}
+	apps = filepath.Dir(dst)
 	if os.MkdirAll(apps, 0755) != nil {
 		return installErr
 	}
-	dst := filepath.Join(apps, "人民的AI.app")
-	plan, e := planInstall()
+	plan, e := inspectBundle(source, dst)
 	if e != nil || plan == nil || plan.path != dst {
 		return conflictErr
 	}
 	if plan.previous == version {
-		return registerBundle(dst)
+		return registerDestination(home, dst)
 	}
 	tmp, err := os.MkdirTemp(apps, ".peopleai-")
 	if err != nil {
@@ -60,7 +63,7 @@ func install() error {
 		if unix.RenamexNp(staged, dst, unix.RENAME_SWAP) != nil {
 			return installErr
 		}
-		if err = registerBundle(dst); err != nil {
+		if err = registerDestination(home, dst); err != nil {
 			if unix.RenamexNp(staged, dst, unix.RENAME_SWAP) != nil {
 				cleanup = false
 			}
@@ -71,7 +74,7 @@ func install() error {
 	if unix.RenamexNp(staged, dst, unix.RENAME_EXCL) != nil {
 		return installErr
 	}
-	return registerBundle(dst)
+	return registerDestination(home, dst)
 }
 
 func sameBundle(src, dst string) bool {
