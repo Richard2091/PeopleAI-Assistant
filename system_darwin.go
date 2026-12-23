@@ -9,6 +9,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"golang.org/x/sys/unix"
 )
 
 func quiet(c *exec.Cmd)             {}
@@ -34,24 +35,40 @@ func install() error {
 		return installErr
 	}
 	dst := filepath.Join(apps, "人民的AI.app")
-	if st, err := os.Lstat(dst); err == nil {
-		if !st.IsDir() || !sameBundle(source, dst) {
-			return conflictErr
+	plan, e := planInstall()
+	if e != nil || plan == nil || plan.path != dst {
+		return conflictErr
+	}
+	if plan.previous == version {
+		return registerBundle(dst)
+	}
+	tmp, err := os.MkdirTemp(apps, ".peopleai-")
+	if err != nil {
+		return installErr
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			os.RemoveAll(tmp)
 		}
-	} else if os.IsNotExist(err) {
-		tmp, err := os.MkdirTemp(apps, ".peopleai-")
-		if err != nil {
+	}()
+	staged := filepath.Join(tmp, filepath.Base(dst))
+	if exec.Command("/usr/bin/ditto", source, staged).Run() != nil || !sameBundle(source, staged) {
+		return installErr
+	}
+	if plan.previous != "" {
+		if unix.RenamexNp(staged, dst, unix.RENAME_SWAP) != nil {
 			return installErr
 		}
-		defer os.RemoveAll(tmp)
-		staged := filepath.Join(tmp, filepath.Base(dst))
-		if exec.Command("/usr/bin/ditto", source, staged).Run() != nil || !sameBundle(source, staged) {
-			return installErr
+		if err = registerBundle(dst); err != nil {
+			if unix.RenamexNp(staged, dst, unix.RENAME_SWAP) != nil {
+				cleanup = false
+			}
+			return err
 		}
-		if os.Rename(staged, dst) != nil {
-			return installErr
-		}
-	} else {
+		return nil
+	}
+	if unix.RenamexNp(staged, dst, unix.RENAME_EXCL) != nil {
 		return installErr
 	}
 	return registerBundle(dst)
@@ -98,7 +115,10 @@ func registerBundle(path string) error {
 
 type rect struct{ X, Y, W, H float64 }
 
-func desktop(u string) {
+func desktop(u string, setup bool) {
+	if setup {
+		go finishSetup()
+	}
 	for _, f := range []string{"AppKit", "WebKit"} {
 		if _, e := purego.Dlopen("/System/Library/Frameworks/"+f+".framework/"+f, purego.RTLD_LAZY|purego.RTLD_GLOBAL); e != nil {
 			return
@@ -143,4 +163,4 @@ func desktop(u string) {
 	app.Send(sel("run"))
 }
 
-func forward(string) bool { return false }
+func forward(string) bool { focusSetup(); return true }

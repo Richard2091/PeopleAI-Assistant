@@ -43,3 +43,39 @@ func TestCornerRegion(t *testing.T) {
 	send.Call(hwnd, 5, 0, 0)
 	verify(740, 680)
 }
+func TestVisibleCorners(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	class, _ := windows.UTF16PtrFromString("STATIC")
+	h, _, _ := frameUser.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(class)), 0, 0x800f0000, 0, 0, 612, 650, 0, 0, 0, 0)
+	if h == 0 {
+		t.Fatal("创建失败")
+	}
+	defer frameUser.NewProc("DestroyWindow").Call(h)
+	roundFrame(h)
+	region, _, _ := frameGDI.NewProc("CreateRectRgn").Call(0, 0, 0, 0)
+	defer deleteRegion.Call(region)
+	for _, width := range []uintptr{612, 770} {
+		frameUser.NewProc("SetWindowPos").Call(h, 0, 0, 0, width, 650, 0x16)
+		var r, c windows.Rect
+		var pt struct{ X, Y int32 }
+		windowRect.Call(h, uintptr(unsafe.Pointer(&r)))
+		frameUser.NewProc("GetClientRect").Call(h, uintptr(unsafe.Pointer(&c)))
+		frameUser.NewProc("ClientToScreen").Call(h, uintptr(unsafe.Pointer(&pt)))
+		x, y := pt.X-r.Left, pt.Y-r.Top
+		frameUser.NewProc("GetWindowRgn").Call(h, region)
+		for _, side := range [][4]int32{{x, y, 1, 1}, {x + c.Right - 1, y, -1, 1}, {x, y + c.Bottom - 1, 1, -1}, {x + c.Right - 1, y + c.Bottom - 1, -1, -1}} {
+			n := int32(0)
+			for ; n < 64; n++ {
+				ok, _, _ := frameGDI.NewProc("PtInRegion").Call(region, uintptr(side[0]+side[2]*n), uintptr(side[1]))
+				if ok != 0 {
+					break
+				}
+			}
+			t.Log("边框", x, y, "首行裁掉", n)
+			if n < 9 || n >= 64 {
+				t.Fatal("可见圆角过小或过大")
+			}
+		}
+	}
+}

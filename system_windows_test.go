@@ -69,7 +69,7 @@ func TestInstallWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cmd.Close()
-	if v, _, err := cmd.GetStringValue(""); err != nil || v != fmt.Sprintf("\"%s\" --configure \"%%1\"", dst) {
+	if v, _, err := cmd.GetStringValue(""); err != nil || v != fmt.Sprintf("\"%s\" --import \"%%1\"", dst) {
 		t.Fatal("启动命令错误")
 	}
 	if cmd.SetStringValue("", "another-application") != nil {
@@ -132,5 +132,41 @@ func TestMenuAndRemoval(t *testing.T) {
 	}
 	if err = r.install(src); err != conflictErr {
 		t.Fatal("不能接管同名的其他快捷方式", err)
+	}
+}
+func TestSetupMutex(t *testing.T) {
+	release, ok := claimInstaller()
+	if !ok {
+		t.Skip("有安装任务正在运行")
+	}
+	defer release()
+	if another, ok := claimInstaller(); ok {
+		another()
+		t.Fatal("重复安装")
+	}
+}
+func TestUpgradeLegacy(t *testing.T) {
+	dir := t.TempDir()
+	base := fmt.Sprintf("Software\\PeopleAI-Test-%d-%d", os.Getpid(), time.Now().UnixNano())
+	r := registration{filepath.Join(dir, "安装", "PeopleAI.exe"), filepath.Join(dir, "人民的AI.lnk"), registry.CURRENT_USER, base + "\\protocol", base + "\\uninstall"}
+	src, _ := os.Executable()
+	if e := r.install(src); e != nil {
+		t.Fatal(e)
+	}
+	defer func() { r.unregister(); registry.DeleteKey(r.hive, base) }()
+	key, e := registry.OpenKey(r.hive, r.protocol+"\\"+commandKey, registry.SET_VALUE|registry.QUERY_VALUE)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer key.Close()
+	old := fmt.Sprintf("\"%s\" --configure \"%%1\"", r.exe)
+	if key.SetStringValue("", old) != nil {
+		t.Fatal("写入旧协议失败")
+	}
+	if e := r.install(src); e != nil {
+		t.Fatal(e)
+	}
+	if val, _, _ := key.GetStringValue(""); val != openCommand(r.exe) || val == old {
+		t.Fatal("旧协议未迁移")
 	}
 }

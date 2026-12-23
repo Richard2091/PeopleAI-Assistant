@@ -72,19 +72,8 @@ var (
 	cornerProc    uintptr
 )
 
-// 新系统由窗口管理器处理贴靠和最大化。旧系统按窗口实际大小裁剪外框。
-func roundFrame(hwnd uintptr) {
-	const cornerPreference, round = 33, 2
-	preference := uint32(round)
-	attr := windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
-	if attr.Find() == nil {
-		hr, _, _ := attr.Call(hwnd, cornerPreference, uintptr(unsafe.Pointer(&preference)), unsafe.Sizeof(preference))
-		if hr == 0 {
-			return
-		}
-	}
-	useCornerRegion(hwnd)
-}
+// 使用一致的可见圆角，避免系统默认的小圆角或隐藏边框吃掉半径。
+func roundFrame(hwnd uintptr) { useCornerRegion(hwnd) }
 
 func useCornerRegion(hwnd uintptr) {
 	if cornerProc == 0 {
@@ -123,24 +112,41 @@ func refreshCorners(hwnd uintptr, max bool) {
 	if ok, _, _ := windowRect.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 || r.Right <= r.Left || r.Bottom <= r.Top {
 		return
 	}
-	// 可缩放窗口在客户区之外还有系统边框，把隐藏边宽计入圆角半径。
-	diameter := uintptr(28)
+	radius := int32(16)
 	if getDPI.Find() == nil {
 		if dpi, _, _ := getDPI.Call(hwnd); dpi > 0 {
-			diameter = diameter * dpi / 96
+			radius = int32((16*dpi + 48) / 96)
 		}
 	}
 	var client windows.Rect
-	if ok, _, _ := frameUser.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client))); ok != 0 {
-		if padding := r.Right - r.Left - client.Right; padding > 0 && padding < 96 {
-			diameter += uintptr(padding) * 2
+	var pt struct{ X, Y int32 }
+	if ok, _, _ := frameUser.NewProc("GetClientRect").Call(hwnd, uintptr(unsafe.Pointer(&client))); ok == 0 {
+		return
+	}
+	if ok, _, _ := frameUser.NewProc("ClientToScreen").Call(hwnd, uintptr(unsafe.Pointer(&pt))); ok == 0 {
+		return
+	}
+	left, top := pt.X-r.Left, pt.Y-r.Top
+	right, bottom := left+client.Right, top+client.Bottom
+	if left < 0 || top < 0 || client.Right <= 0 || client.Bottom <= 0 {
+		return
+	}
+	// 以客户区为基准裁角，再并回四边的原生缩放热区。
+	region, _, _ := makeRound.Call(uintptr(left), uintptr(top), uintptr(right+1), uintptr(bottom+1), uintptr(2*radius), uintptr(2*radius))
+	if region == 0 {
+		return
+	}
+	for _, box := range [][4]int32{{0, top + radius, r.Right - r.Left, bottom - radius}, {left + radius, 0, right - radius, r.Bottom - r.Top}} {
+		if box[0] >= box[2] || box[1] >= box[3] {
+			continue
+		}
+		strip, _, _ := frameGDI.NewProc("CreateRectRgn").Call(uintptr(box[0]), uintptr(box[1]), uintptr(box[2]), uintptr(box[3]))
+		if strip != 0 {
+			frameGDI.NewProc("CombineRgn").Call(region, region, strip, 2)
+			deleteRegion.Call(strip)
 		}
 	}
-	region, _, _ := makeRound.Call(0, 0, uintptr(r.Right-r.Left)+1, uintptr(r.Bottom-r.Top)+1, diameter, diameter)
-	if region != 0 {
-		// 成功后区域归系统所有。
-		if ok, _, _ := setRegion.Call(hwnd, region, 1); ok == 0 {
-			deleteRegion.Call(region)
-		}
+	if ok, _, _ := setRegion.Call(hwnd, region, 1); ok == 0 {
+		deleteRegion.Call(region)
 	}
 }

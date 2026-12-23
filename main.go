@@ -33,8 +33,8 @@ var licenses []byte
 type request struct{ Action, Key, Model, ID string }
 
 var startupError string
-var installErr = errors.New("未能自动安装，请检查目录权限和可用空间，或在「更多设置」中手动接入。")
-var conflictErr = errors.New("已有其他程序或同名文件，未覆盖。请检查安装位置或在「更多设置」中手动接入。")
+var installErr = errors.New("安装未完成，请检查目录权限和可用空间后重试。")
+var conflictErr = errors.New("已有其他程序或同名文件，未覆盖。请检查安装位置和快捷方式。")
 var modelPattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$")
 
 func testConnection(key string) (string, error) {
@@ -108,6 +108,9 @@ func (s settings) action(in request) (string, error) {
 	return "", errors.New("操作无效。")
 }
 func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
+	return viewHandler(s, host, nonce, quit, nil)
+}
+func viewHandler(s settings, host, nonce string, quit chan struct{}, setup *installer) http.Handler {
 	var mu sync.Mutex
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -130,7 +133,11 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 		}
 		if r.Method == "GET" && r.URL.Path == "/" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Write(bytes.ReplaceAll(page, []byte("NONCE_HERE"), []byte(hash([]byte(nonce)))))
+			html := page
+			if setup != nil {
+				html = setupHTML
+			}
+			w.Write(bytes.ReplaceAll(html, []byte("NONCE_HERE"), []byte(hash([]byte(nonce)))))
 			return
 		}
 		if r.Method != "POST" || r.URL.Path != "/do" || r.Header.Get("Origin") != "http://"+host || r.Header.Get("X-Assistant") != nonce || r.Header.Get("Content-Type") != "application/json" {
@@ -140,6 +147,10 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 		var in request
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&in) != nil {
 			w.WriteHeader(400)
+			return
+		}
+		if setup != nil {
+			setup.serve(w, in.Action)
 			return
 		}
 		if in.Action != "status" {
@@ -177,14 +188,6 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 }
 func init() { runtime.LockOSThread() }
 
-// 仅正常打开应用时自动安装。预览、提供商认证和协议启动都不改安装状态。
-func prepareDesktop(args []string, install func() error) error {
-	if len(args) != 1 {
-		return nil
-	}
-	return install()
-}
-
 func main() {
 	s, e := paths()
 	if e != nil {
@@ -213,17 +216,49 @@ func main() {
 	if raw != "" && !incoming.launch(raw) {
 		return
 	}
+	var setup *installer
 	if !preview {
-		stop, e := startBridge()
-		if e != nil {
-			if raw != "" && forward(raw) {
+		if raw == "" && len(os.Args) != 1 {
+			return
+		}
+		if raw == "" {
+			plan, err := planInstall()
+			if err != nil {
+				showProblem(err)
 				return
 			}
-			startupError = e.Error()
-		} else {
+			if plan != nil {
+				if plan.previous == version && currentMatches(plan.path) {
+					if err := openInstalled(plan.path); err != nil {
+						showProblem(err)
+					}
+					return
+				}
+				release, ok := claimInstaller()
+				if !ok {
+					focusSetup()
+					return
+				}
+				defer release()
+				setup = plan
+			}
+		}
+		if setup == nil {
+			if raw == "" && legacyRunning() && forward("") {
+				return
+			}
+			stop, err := startBridge()
+			if err != nil {
+				if !forward(raw) {
+					showProblem(err)
+				}
+				return
+			}
 			defer stop()
-			if err := prepareDesktop(os.Args, install); err != nil {
-				startupError = err.Error()
+			if raw == "" {
+				if err := registerInstalled(); err != nil {
+					startupError = err.Error()
+				}
 			}
 		}
 	}
@@ -235,7 +270,7 @@ func main() {
 	q := make(chan struct{}, 1)
 	id := make([]byte, 24)
 	rand.Read(id)
-	server := http.Server{Handler: handler(s, host, hex.EncodeToString(id), q), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 8192}
+	server := http.Server{Handler: viewHandler(s, host, hex.EncodeToString(id), q, setup), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, IdleTimeout: 20 * time.Second, MaxHeaderBytes: 8192}
 	go server.Serve(ln)
 	u := "http://" + host + "/#" + hex.EncodeToString(id)
 	if preview {
@@ -245,7 +280,10 @@ func main() {
 		case <-time.After(30 * time.Minute):
 		}
 	} else {
-		desktop(u)
+		desktop(u, setup != nil)
+		if setup != nil {
+			setup.wait()
+		}
 	}
 	server.Shutdown(context.Background())
 }

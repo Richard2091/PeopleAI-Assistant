@@ -28,12 +28,23 @@ func install() error {
 	if _, err := checkProtocol(registry.CLASSES_ROOT, "peopleai", r.exe); err != nil {
 		return err
 	}
+	if !strings.EqualFold(src, r.exe) {
+		prev, e := r.existingVersion()
+		if e != nil {
+			return e
+		}
+		if prev != "" {
+			if e := validateUpgrade(src, r.exe); e != nil {
+				return e
+			}
+		}
+	}
 	return r.install(src)
 }
 
 const commandKey = `shell\open\command`
 
-func openCommand(dst string) string { return `"` + dst + `" --configure "%1"` }
+func openCommand(dst string) string { return `"` + dst + `" --import "%1"` }
 
 func checkProtocol(hive registry.Key, path, dst string) (bool, error) {
 	root, err := registry.OpenKey(hive, path, registry.READ)
@@ -57,7 +68,7 @@ func checkProtocol(hive registry.Key, path, dst string) (bool, error) {
 	}
 	defer cmd.Close()
 	v, _, err := cmd.GetStringValue("")
-	if err != nil || !strings.EqualFold(v, openCommand(dst)) {
+	if err != nil || (!strings.EqualFold(v, openCommand(dst)) && !strings.EqualFold(v, strings.Replace(openCommand(dst), " --import ", " --configure ", 1))) {
 		return false, conflictErr
 	}
 	marker, _, err := root.GetStringValue("URL Protocol")
@@ -106,9 +117,7 @@ func installWindows(src, dst string, hive registry.Key, path string) error {
 			}
 		}
 	}
-	if registered {
-		return nil
-	}
+
 	root, _, err := registry.CreateKey(hive, path, registry.SET_VALUE|registry.CREATE_SUB_KEY)
 	if err != nil {
 		return installErr
@@ -131,21 +140,27 @@ func installWindows(src, dst string, hive registry.Key, path string) error {
 	return nil
 }
 func launchURL() string {
-	if len(os.Args) == 3 && os.Args[1] == "--configure" {
+	if len(os.Args) == 3 && (os.Args[1] == "--import" || os.Args[1] == "--configure") {
 		return os.Args[2]
 	}
 	return ""
 }
-func desktop(u string) {
+func desktop(u string, setup bool) {
+	title, profile := appName, "View"
+	if setup {
+		title, profile = "安装人民的AI", "Setup"
+	}
 	dir, _ := os.UserCacheDir()
-	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(dir, "PeopleAI", "View"), WindowOptions: web.WindowOptions{Title: "人民的AI", Width: 612, Height: 650, IconId: 1, Center: true}})
+	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(dir, "PeopleAI", profile), WindowOptions: web.WindowOptions{Title: title, Width: 612, Height: 650, IconId: 1, Center: true}})
 	if w == nil {
 		windows.MessageBox(0, windows.StringToUTF16Ptr("无法启动窗口，请检查系统网页运行环境。"), windows.StringToUTF16Ptr("人民的AI"), 0)
 		return
 	}
 	defer w.Destroy()
 	setupFrame(w)
-	if startupError == "" {
+	if setup {
+		go func() { <-setupDone; w.Dispatch(func() { w.Terminate() }) }()
+	} else if startupError == "" {
 		done := make(chan struct{})
 		defer close(done)
 		go func() {
@@ -184,6 +199,15 @@ func desktop(u string) {
 
 func signalPath() string { d, _ := os.UserCacheDir(); return filepath.Join(d, "PeopleAI", "request") }
 func forward(raw string) bool {
+	if raw == "" {
+		for i := 0; i < 20; i++ {
+			if findAssistant(appName).focus() {
+				return true
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		return false
+	}
 	if !launchPattern.MatchString(raw) {
 		return false
 	}

@@ -143,7 +143,7 @@ func (r registration) install(src string) error {
 	if key.SetStringValue("UninstallString", r.uninstallCommand()) != nil {
 		return installErr
 	}
-	for name, value := range map[string]string{"DisplayName": appName, "DisplayIcon": r.exe + ",0", "DisplayVersion": "0.4.2", "Publisher": appName, "InstallLocation": filepath.Dir(r.exe)} {
+	for name, value := range map[string]string{"DisplayName": appName, "DisplayIcon": r.exe + ",0", "DisplayVersion": version, "Publisher": appName, "InstallLocation": filepath.Dir(r.exe)} {
 		if key.SetStringValue(name, value) != nil {
 			return installErr
 		}
@@ -267,8 +267,7 @@ func manage(s settings) (bool, error) {
 		return false, nil
 	}
 	switch os.Args[1] {
-	case "--install":
-		return true, install()
+
 	case "--uninstall":
 		r, err := localRegistration()
 		if err == nil {
