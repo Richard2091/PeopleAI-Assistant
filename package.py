@@ -20,6 +20,6 @@ for arch in ['arm64','amd64']:
         add('Resources/PeopleAI.icns',(root/'PeopleAI.icns').read_bytes(),0o644)
         add('Info.plist',plistlib.dumps(dict(CFBundleIdentifier='cn.404exception.peopleai',
             CFBundleName='人民的AI',CFBundleExecutable='PeopleAI',CFBundleIconFile='PeopleAI.icns',
-            CFBundleVersion='9',CFBundleShortVersionString=version,CFBundlePackageType='APPL',NSHighResolutionCapable=True,NSAppTransportSecurity={'NSAllowsLocalNetworking':True},CFBundleURLTypes=[{'CFBundleURLName':'cn.404exception.peopleai','CFBundleURLSchemes':['peopleai']}],CFBundleDisplayName='人民的AI')),0o644)
+            CFBundleVersion='10',CFBundleShortVersionString=version,CFBundlePackageType='APPL',NSHighResolutionCapable=True,NSAppTransportSecurity={'NSAllowsLocalNetworking':True},CFBundleURLTypes=[{'CFBundleURLName':'cn.404exception.peopleai','CFBundleURLSchemes':['peopleai']}],CFBundleDisplayName='人民的AI')),0o644)
     outputs.extend([root / f'{prefix}-Windows-{arch}.exe',target])
 (root / f'{prefix}-SHA256SUMS.txt').write_text(''.join(sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in outputs),encoding='ascii')

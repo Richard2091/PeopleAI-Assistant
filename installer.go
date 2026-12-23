@@ -1,25 +1,20 @@
 package main
 
 import (
-	_ "embed"
-	"encoding/json"
 	"errors"
 	"net"
-	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 )
 
-//go:embed setup.html
-var setupHTML []byte
-
-const version = "0.4.5"
+const version = "0.5.0"
 
 var setupDone = make(chan struct{})
 var runningErr = errors.New("请先退出已打开的人民的AI助手，再点击重试。无需关闭正在使用的聊天客户端。")
 
 type installer struct {
+	pick            func() (string, error)
 	path, previous  string
 	mu              sync.Mutex
 	ready, finished bool
@@ -56,15 +51,13 @@ func (p *installer) run() error {
 	}
 	return installAt(p.path)
 }
-func (p *installer) serve(w http.ResponseWriter, action string) {
+func (p *installer) execute(action string) (map[string]any, error) {
 	if !p.mu.TryLock() {
-		w.WriteHeader(409)
-		return
+		return nil, busyErr
 	}
 	defer p.mu.Unlock()
 	if p.finished {
-		w.WriteHeader(409)
-		return
+		return nil, busyErr
 	}
 	resp := map[string]any{"path": p.path, "old": p.previous, "version": version}
 	var e error
@@ -72,11 +65,13 @@ func (p *installer) serve(w http.ResponseWriter, action string) {
 	case "info":
 	case "choose":
 		if p.ready || p.previous != "" {
-			w.WriteHeader(409)
-			return
+			return nil, busyErr
 		}
 		var dest string
-		dest, e = chooseDestination()
+		if p.pick == nil {
+			return nil, busyErr
+		}
+		dest, e = p.pick()
 		if e == nil && dest != "" {
 			p.path = dest
 		}
@@ -87,8 +82,7 @@ func (p *installer) serve(w http.ResponseWriter, action string) {
 		}
 	case "open":
 		if !p.ready {
-			w.WriteHeader(409)
-			return
+			return nil, busyErr
 		}
 		e = openInstalled(p.path)
 		if e == nil {
@@ -96,13 +90,11 @@ func (p *installer) serve(w http.ResponseWriter, action string) {
 			close(setupDone)
 		}
 	default:
-		w.WriteHeader(400)
-		return
+		return nil, errors.New("操作无效。")
 	}
 	resp["path"] = displayFolder(p.path)
 	if e != nil {
 		resp["problem"] = e.Error()
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
+	return resp, nil
 }

@@ -24,7 +24,7 @@ func TestSetupBoundary(t *testing.T) {
 			t.Fatal(tc, w.Code)
 		}
 	}
-	for _, v := range []string{"1.0.0", "0.10.0", "0.4.11"} {
+	for _, v := range []string{"1.0.0", "0.10.0", "0.5.11"} {
 		if c, e := compareVersion(v); c <= 0 || e != nil {
 			t.Fatal(v)
 		}

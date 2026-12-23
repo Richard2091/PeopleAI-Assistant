@@ -8,3 +8,6 @@ logo_windows_*.syso
 config.toml
 auth.json
 .DS_Store
+
+frontend/node_modules/
+frontend/dist/

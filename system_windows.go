@@ -3,8 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
-	web "github.com/jchv/go-webview2"
-	"golang.org/x/sys/windows"
+
 	"golang.org/x/sys/windows/registry"
 	"os"
 	"os/exec"
@@ -157,60 +156,30 @@ func launchURL() string {
 	}
 	return ""
 }
-func desktop(u string, setup bool) {
-	title, profile := appName, "View"
-	if setup {
-		title, profile = "安装人民的AI", "Setup"
-	}
-	dir, _ := os.UserCacheDir()
-	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(dir, "PeopleAI", profile), WindowOptions: web.WindowOptions{Title: title, Width: 612, Height: 650, IconId: 1, Center: true}})
-	if w == nil {
-		windows.MessageBox(0, windows.StringToUTF16Ptr("无法启动窗口，请检查系统网页运行环境。"), windows.StringToUTF16Ptr("人民的AI"), 0)
-		return
-	}
-	defer w.Destroy()
-	setupFrame(w)
-	if setup {
-		installerOwner.Store(uintptr(w.Window()))
-		defer installerOwner.Store(0)
-		go func() { <-setupDone; w.Dispatch(func() { w.Terminate() }) }()
-	} else if startupError == "" {
-		done := make(chan struct{})
-		defer close(done)
-		go func() {
-			for {
-				select {
-				case <-done:
-					return
-				case <-time.After(400 * time.Millisecond):
-					f := signalPath()
-					st, e := os.Lstat(f)
-					if e != nil || !st.Mode().IsRegular() || st.Size() > 160 {
-						continue
-					}
-					b, e := os.ReadFile(f)
-					if e != nil {
-						continue
-					}
-					os.Remove(f)
-					if time.Since(st.ModTime()) < 10*time.Second && incoming.launch(string(b)) {
-						w.Dispatch(func() {
-							hw := uintptr(w.Window())
-							dll := windows.NewLazySystemDLL("user32.dll")
-							if minimized, _, _ := dll.NewProc("IsIconic").Call(hw); minimized != 0 {
-								dll.NewProc("ShowWindow").Call(hw, 9)
-							}
-							dll.NewProc("SetForegroundWindow").Call(hw)
-						})
-					}
-				}
+func watchLaunch(done <-chan struct{}, activate func()) {
+	tick := time.NewTicker(400 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-tick.C:
+			f := signalPath()
+			st, e := os.Lstat(f)
+			if e != nil || !st.Mode().IsRegular() || st.Size() > 160 {
+				continue
 			}
-		}()
+			b, e := os.ReadFile(f)
+			if e != nil {
+				continue
+			}
+			os.Remove(f)
+			if time.Since(st.ModTime()) < 10*time.Second && incoming.launch(string(b)) {
+				activate()
+			}
+		}
 	}
-	w.Navigate(u)
-	w.Run()
 }
-
 func signalPath() string { d, _ := os.UserCacheDir(); return filepath.Join(d, "PeopleAI", "request") }
 func forward(raw string) bool {
 	if raw == "" {

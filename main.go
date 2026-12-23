@@ -1,34 +1,29 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"regexp"
 	"runtime"
-	"sync"
 	"time"
 
 	"github.com/zalando/go-keyring"
 )
 
-//go:embed index.html
-var page []byte
+//go:embed all:frontend/dist
+var ui embed.FS
 
-//go:embed resize.js
-var resizeJS []byte
-
-//go:embed logo.svg
-var logo []byte
+func assets() fs.FS { f, _ := fs.Sub(ui, "frontend/dist"); return f }
 
 //go:embed THIRD_PARTY.txt
 var licenses []byte
@@ -114,34 +109,19 @@ func handler(s settings, host, nonce string, quit chan struct{}) http.Handler {
 	return viewHandler(s, host, nonce, quit, nil)
 }
 func viewHandler(s settings, host, nonce string, quit chan struct{}, setup *installer) http.Handler {
-	var mu sync.Mutex
+	d := Desktop{s: s, setup: setup}
+	static := http.FileServer(http.FS(assets()))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+hash([]byte(nonce))+"'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		if r.Host != host {
 			w.WriteHeader(403)
 			return
 		}
-		if r.Method == "GET" && r.URL.Path == "/logo.svg" {
-			w.Header().Set("Content-Type", "image/svg+xml")
-			w.Write(logo)
-			return
-		}
-		if r.Method == "GET" && r.URL.Path == "/licenses" {
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			w.Write(licenses)
-			return
-		}
-		if r.Method == "GET" && r.URL.Path == "/" {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			html := page
-			if setup != nil {
-				html = setupHTML
-			}
-			html = bytes.Replace(html, []byte("</script></html>"), append(append([]byte("\n"), resizeJS...), []byte("\n</script></html>")...), 1)
-			w.Write(bytes.ReplaceAll(html, []byte("NONCE_HERE"), []byte(hash([]byte(nonce)))))
+		if r.Method == "GET" {
+			static.ServeHTTP(w, r)
 			return
 		}
 		if r.Method != "POST" || r.URL.Path != "/do" || r.Header.Get("Origin") != "http://"+host || r.Header.Get("X-Assistant") != nonce || r.Header.Get("Content-Type") != "application/json" {
@@ -153,41 +133,25 @@ func viewHandler(s settings, host, nonce string, quit chan struct{}, setup *inst
 			w.WriteHeader(400)
 			return
 		}
-		if setup != nil {
-			setup.serve(w, in.Action)
-			return
-		}
-		if in.Action != "status" {
-			if !mu.TryLock() {
-				w.WriteHeader(409)
-				return
-			}
-			defer mu.Unlock()
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if in.Action == "profile" {
-			json.NewEncoder(w).Encode(map[string]string{"model": s.currentModel()})
-			return
-		}
-		if in.Action == "status" {
-			suffix, id := incoming.status()
-			_, e := os.Stat(s.state())
-			json.NewEncoder(w).Encode(map[string]any{"suffix": suffix, "id": id, "configured": e == nil, "problem": startupError})
-			return
-		}
-		if in.Action == "quit" {
+		if setup == nil && in.Action == "quit" {
 			select {
 			case quit <- struct{}{}:
 			default:
 			}
-			io.WriteString(w, `{"message":"助手已退出，可以关闭本页。"}`)
+			io.WriteString(w, `{}`)
 			return
 		}
-		msg, e := s.action(in)
+		resp, e := d.Call(in.Action, in.Key, in.Model, in.ID)
 		if e != nil {
-			msg = e.Error()
+			if errors.Is(e, busyErr) {
+				w.WriteHeader(409)
+			} else {
+				w.WriteHeader(400)
+			}
+			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"message": msg, "error": e != nil})
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(resp)
 	})
 }
 func init() { runtime.LockOSThread() }
@@ -266,6 +230,16 @@ func main() {
 			}
 		}
 	}
+	if preview {
+		serveLocal(s, nil, true, nil)
+	} else {
+		runDesktop(s, setup)
+	}
+	if setup != nil {
+		setup.wait()
+	}
+}
+func serveLocal(s settings, setup *installer, preview bool, display func(string, bool)) {
 	ln, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		os.Exit(1)
@@ -284,10 +258,7 @@ func main() {
 		case <-time.After(30 * time.Minute):
 		}
 	} else {
-		desktop(u, setup != nil)
-		if setup != nil {
-			setup.wait()
-		}
+		display(u, setup != nil)
 	}
 	server.Shutdown(context.Background())
 }

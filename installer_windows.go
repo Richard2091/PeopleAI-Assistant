@@ -199,3 +199,5 @@ func currentMatches(path string) bool {
 	linked, e := r.menu(false)
 	return e == nil && linked
 }
+
+var frameUser = windows.NewLazySystemDLL("user32.dll")

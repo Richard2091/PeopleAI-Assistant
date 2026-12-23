@@ -46,11 +46,14 @@ func chooseDestination() (string, error) {
 	if dir == "" {
 		return "", nil
 	}
+	return selectedFolder(dir)
+}
+func selectedFolder(dir string) (string, error) {
 	if !filepath.IsAbs(dir) {
 		return "", installErr
 	}
 	dst := filepath.Join(dir, "人民的AI.app")
-	if _, e = os.Lstat(dst); !os.IsNotExist(e) {
+	if _, e := os.Lstat(dst); !os.IsNotExist(e) {
 		return "", errors.New("此目录已有同名应用，请选择其他目录。")
 	}
 	return dst, nil

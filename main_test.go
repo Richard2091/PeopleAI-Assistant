@@ -12,21 +12,6 @@ import (
 	"testing"
 )
 
-func TestSingleImportPage(t *testing.T) {
-	html := string(page)
-	start := strings.Index(html, `<section id="import"`)
-	more := strings.Index(html, `id="extra" hidden`)
-	if start < 0 || strings.Count(html, "<section ") != 1 || strings.Contains(html, `id="home"`) || strings.Contains(html, "接入配置") {
-		t.Fatal("普通启动和协议唤起应共用一个导入页")
-	}
-	if more <= start || !strings.Contains(html[start:more], `id="primary" hidden disabled`) || !strings.Contains(html[start:more], `id="cancel" hidden`) {
-		t.Fatal("收到请求前应隐藏导入操作")
-	}
-	if !strings.Contains(html[:more], `data-run="zh"`) || !strings.Contains(html[more:], `id="key"`) || !strings.Contains(html[more:], `id="model"`) {
-		t.Fatal("启用中文应在外层，手动配置应收在更多设置中")
-	}
-}
-
 func TestRoundTrip(t *testing.T) {
 	keyring.MockInit()
 	for _, data := range []string{"", "# hello\r\nmodel = 'first' # keep\r\nmodel_provider = \"other\"\r\n[model_providers.other]\r\nname='示例'\r\n", "\ufeffmodel='first'\n[projects.'试验']\ntrust_level='trusted'\n", "x = '''\nmodel='untouched'\n'''\n"} {
