@@ -140,10 +140,17 @@ func zhChild(m zhObject, key string, defaults zhObject) (zhObject, error) {
 
 func enableLanguage(record zhObject, id string, now int64) error {
 	payload := zhObject{"hash_used": "djb2", "feature_gates": zhObject{}, "dynamic_configs": zhObject{}, "sdkParams": zhObject{}, "generator": "PeopleAI"}
+	objectData := false
 	if value, exists := record["data"]; exists {
-		s, ok := value.(string)
-		payload = nil
-		if !ok || parseZH(s, &payload) != nil || payload == nil {
+		switch data := value.(type) {
+		case string:
+			payload = nil
+			if parseZH(data, &payload) != nil || payload == nil {
+				return invalidCache
+			}
+		case zhObject:
+			payload, objectData = data, true
+		default:
 			return invalidCache
 		}
 	}
@@ -164,11 +171,14 @@ func enableLanguage(record zhObject, id string, now int64) error {
 		values["locale_source"] = "SYSTEM"
 	}
 	payload["time"], payload["has_updates"] = now, true
-	data, e := json.Marshal(payload)
-	if e != nil {
-		return invalidCache
+	if !objectData {
+		data, e := json.Marshal(payload)
+		if e != nil {
+			return invalidCache
+		}
+		record["data"] = string(data)
 	}
-	record["data"], record["receivedAt"], record["source"] = string(data), now, "Network"
+	record["receivedAt"], record["source"] = now, "Network"
 	if record["stableID"] == nil {
 		record["stableID"] = id
 	}
@@ -305,9 +315,9 @@ func localizeDir(dir string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	db, e := leveldb.Open(st, &opt.Options{ErrorIfMissing: true, Strict: opt.StrictAll})
+	db, e := openLanguageDB(st)
 	if e != nil {
-		return backup, invalidCache
+		return backup, e
 	}
 	e = updateLanguage(db)
 	if db.Close() != nil {
@@ -316,23 +326,38 @@ func localizeDir(dir string) (string, error) {
 	return backup, e
 }
 func (s settings) localize() (string, error) {
-	dirs := caches()
+	return localizeDirs(caches())
+}
+
+func localizeDirs(dirs []string) (string, error) {
 	if len(dirs) == 0 {
 		return "", errors.New("未检测到缓存。请先启动一次桌面客户端，再彻底退出。")
 	}
-	var backups []string
+	var results []string
+	done := 0
 	for i, d := range dirs {
 		path, e := localizeDir(d)
-		if path != "" {
-			backups = append(backups, path)
-		}
+		status := "已写入"
 		if e != nil {
-			msg := fmt.Sprintf("已完成 %d/%d 个目录。%s", i, len(dirs), e)
-			if len(backups) > 0 {
-				msg += "\n备份位置：" + strings.Join(backups, "\n")
-			}
-			return "", errors.New(msg)
+			status = e.Error()
+		} else {
+			done++
 		}
+		line := fmt.Sprintf("目录 %d：%s", i+1, status)
+		if path != "" {
+			line += "\n备份位置：" + path
+		} else {
+			line += "\n" + d
+		}
+		results = append(results, line)
 	}
-	return "已启用中文，请重新打开客户端。如仍显示英文，请在语言设置中选择简体中文。\n备份位置：" + strings.Join(backups, "\n"), nil
+	msg := fmt.Sprintf("已完成 %d/%d 个目录。", done, len(dirs))
+	if done > 0 {
+		msg += "请重新打开客户端。如仍显示英文，请在语言设置中选择简体中文。"
+	}
+	msg += "\n" + strings.Join(results, "\n")
+	if done != len(dirs) {
+		return "", errors.New(msg)
+	}
+	return msg, nil
 }

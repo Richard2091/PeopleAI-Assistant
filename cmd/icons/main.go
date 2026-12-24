@@ -26,7 +26,7 @@ func main() {
 	var rs winres.ResourceSet
 	check(rs.SetIcon(winres.ID(1), icon))
 	info := version.Info{FileVersion: [4]uint16{0, 5, 1, 0}, ProductVersion: [4]uint16{0, 5, 1, 0}}
-	for key, value := range map[string]string{version.FileDescription: "人民的AI", version.ProductName: "人民的AI", version.CompanyName: "人民的AI", version.FileVersion: "0.5.1", version.ProductVersion: "0.5.1", version.OriginalFilename: "PeopleAI.exe"} {
+	for key, value := range map[string]string{version.FileDescription: "人民的AI", version.ProductName: "人民的AI", version.CompanyName: "人民的AI", version.FileVersion: "0.5.2", version.ProductVersion: "0.5.2", version.OriginalFilename: "PeopleAI.exe"} {
 		check(info.Set(0x804, key, value))
 	}
 	rs.SetVersionInfo(info)
