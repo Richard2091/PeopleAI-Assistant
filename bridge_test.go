@@ -17,14 +17,14 @@ func TestImport(t *testing.T) {
 	orig := []byte("model='test'\n# retain\n")
 	os.WriteFile(s.config(), orig, 0600)
 	for _, key := range []string{"sk-demo-only-1234", "sk-demo-only-5678"} {
-		if e := s.importKey(key, false); e != nil {
+		if e := s.importKey(key); e != nil {
 			t.Fatal(e)
 		}
 		if k, e := keyring.Get(service, s.account()); e != nil || k != key {
 			t.Fatal("credential mismatch")
 		}
 		b, _ := read(s.config())
-		if !strings.Contains(string(b), "test") || strings.Contains(string(b), key) {
+		if !strings.Contains(string(b), "test") || managedImageKey(b) != key {
 			t.Fatal("invalid configuration")
 		}
 	}

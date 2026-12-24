@@ -15,7 +15,7 @@ type Desktop struct {
 
 var busyErr = errors.New("操作正在进行，请稍后重试。")
 
-func (d *Desktop) Call(action, key, model, id string, images bool) (map[string]any, error) {
+func (d *Desktop) Call(action, key, model, id string) (map[string]any, error) {
 	if action == "boot" {
 		return map[string]any{"setup": d.setup != nil, "version": version, "platform": runtime.GOOS}, nil
 	}
@@ -33,12 +33,11 @@ func (d *Desktop) Call(action, key, model, id string, images bool) (map[string]a
 	defer d.mu.Unlock()
 	switch action {
 	case "profile":
-		b, _ := read(d.s.config())
-		return map[string]any{"model": d.s.currentModel(), "images": managedImageKey(b) != ""}, nil
+		return map[string]any{"model": d.s.currentModel()}, nil
 	case "licenses":
 		return map[string]any{"text": string(licenses)}, nil
 	}
-	msg, e := d.s.action(request{Action: action, Key: key, Model: model, ID: id, Images: images})
+	msg, e := d.s.action(request{Action: action, Key: key, Model: model, ID: id})
 	if e != nil {
 		msg = e.Error()
 	}

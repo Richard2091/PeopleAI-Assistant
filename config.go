@@ -157,6 +157,7 @@ func configure(src []byte, helper, model, imageKey string) ([]byte, error) {
 	if imageKey != "" {
 		out = append(out, `http_headers = { "x-openai-actor-authorization" = "local-image-extension" }`+"\n"...)
 	} else {
+		// 只在恢复或迁移旧版配置时重建命令认证段。
 		auth, e := toml.Marshal(map[string]any{"command": helper, "args": []string{"--provider-auth"}, "timeout_ms": 30000})
 		if e != nil {
 			return nil, unsafeConfig
@@ -212,7 +213,7 @@ func managedImageKey(b []byte) string {
 
 func (s settings) backup() string  { return filepath.Join(s.Data, "original.bak") }
 func (s settings) account() string { return hash([]byte(s.Dir)) }
-func (s settings) apply(key, model string, images bool) error {
+func (s settings) apply(key, model string) error {
 	if !validKey(key) {
 		return unsafeConfig
 	}
@@ -234,23 +235,8 @@ func (s settings) apply(key, model string, images bool) error {
 	if e != nil {
 		return e
 	}
-	var imageKey string
-	if images {
-		imageKey = key
-	}
-	next, e := configure(old, s.helper(), model, imageKey)
+	next, e := configure(old, s.helper(), model, key)
 	if e != nil {
-		return e
-	}
-	exe, e := os.Executable()
-	if e != nil {
-		return diskErr
-	}
-	bin, e := os.ReadFile(exe)
-	if e != nil {
-		return diskErr
-	}
-	if e = atomic(s.helper(), bin, 0700); e != nil {
 		return e
 	}
 	if e = atomic(s.backup(), old, 0600); e != nil {
@@ -384,18 +370,18 @@ func validKey(v string) bool {
 }
 
 // 更换密钥时保留第一次接入前的备份，接入字段冲突时中止更新。
-func (s settings) importKey(key string, images bool) error {
+func (s settings) importKey(key string) error {
 	if !validKey(key) {
 		return unsafeConfig
 	}
 	if _, e := os.Stat(s.state()); os.IsNotExist(e) {
-		return s.apply(key, s.currentModel(), images)
+		return s.apply(key, s.currentModel())
 	}
-	return s.update(key, "", images)
+	return s.update(key, "")
 }
 
 // 修改默认模型时保留首次接入前的备份。中途退出仍可从新旧两种受管状态恢复。
-func (s settings) update(key, model string, images bool) error {
+func (s settings) update(key, model string) error {
 	if (key != "" && !validKey(key)) || (model != "" && !modelPattern.MatchString(model)) || (key == "" && model == "") {
 		return unsafeConfig
 	}
@@ -427,14 +413,11 @@ func (s settings) update(key, model string, images bool) error {
 	if model == "" {
 		model = previousModel
 	}
-	var imageKey string
-	if images {
-		imageKey = key
-		if imageKey == "" {
-			imageKey, e = keyring.Get(service, s.account())
-			if e != nil || !validKey(imageKey) {
-				return errors.New("未能读取已保存的密钥，请重新填写。")
-			}
+	imageKey := key
+	if imageKey == "" {
+		imageKey, e = keyring.Get(service, s.account())
+		if e != nil || !validKey(imageKey) {
+			return errors.New("未能读取已保存的密钥，请重新填写。")
 		}
 	}
 	if model != previousModel || imageKey != previousKey {

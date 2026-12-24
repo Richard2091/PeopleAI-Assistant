@@ -20,17 +20,17 @@ func TestRoundTrip(t *testing.T) {
 		if data != "" {
 			os.WriteFile(s.config(), []byte(data), 0600)
 		}
-		if e := s.apply("sample-for-tests-only", "gpt-6.3-astra", false); e != nil {
+		if e := s.apply("sample-for-tests-only", "gpt-6.3-astra"); e != nil {
 			t.Fatal(e)
 		}
 		b, _ := os.ReadFile(s.config())
-		if bytes.Contains(b, []byte("sample-for-tests-only")) || !bytes.Contains(b, []byte("peopleai_desktop.auth")) {
+		if managedImageKey(b) != "sample-for-tests-only" || bytes.Contains(b, []byte("peopleai_desktop.auth")) {
 			t.Fatal("unexpected config")
 		}
 		if strings.Contains(data, "# keep") && !bytes.Contains(b, []byte("# keep")) {
 			t.Fatal("comment lost")
 		}
-		if s.apply("sample-for-tests-only", "other", false) == nil {
+		if s.apply("sample-for-tests-only", "other") == nil {
 			t.Fatal("overwrote backup")
 		}
 		os.WriteFile(s.config(), append(b, '#'), 0600)
@@ -82,7 +82,7 @@ func TestOfficialConfig(t *testing.T) {
 		t.Skip("optional client")
 	}
 	d := t.TempDir()
-	b, e := configure(nil, filepath.Join(d, "helper"), "gpt-6.3-astra", "")
+	b, e := configure(nil, filepath.Join(d, "helper"), "gpt-6.3-astra", "synthetic-image-test")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -94,8 +94,8 @@ func TestOfficialConfig(t *testing.T) {
 	c := exec.Command(cli, "features", "list")
 	c.Dir = d
 	c.Env = []string{"CODEX_HOME=" + d, "HOME=" + d, "USERPROFILE=" + d, "SystemRoot=" + os.Getenv("SystemRoot"), "PATH=" + os.Getenv("PATH"), "TEMP=" + d, "TMP=" + d}
-	if out, e := c.CombinedOutput(); e != nil {
-		t.Fatal(e, string(out))
+	if e := c.Run(); e != nil {
+		t.Fatal(e)
 	}
 }
 
@@ -107,7 +107,7 @@ func TestEditConfiguration(t *testing.T) {
 	if err := os.WriteFile(s.config(), original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.apply("sk-demo-only-1234", "first", false); err != nil {
+	if err := s.apply("sk-demo-only-1234", "first"); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ model, key, expect string }{
@@ -125,7 +125,7 @@ func TestEditConfiguration(t *testing.T) {
 		}
 		curr, _ := read(s.config())
 		backup, _ := read(s.backup())
-		if !bytes.Equal(backup, original) || !bytes.Contains(curr, []byte("# keep")) || bytes.Contains(curr, []byte("sk-demo")) {
+		if !bytes.Equal(backup, original) || !bytes.Contains(curr, []byte("# keep")) || managedImageKey(curr) != tc.expect {
 			t.Fatal("备份或配置内容异常")
 		}
 	}
@@ -136,7 +136,7 @@ func TestEditConfiguration(t *testing.T) {
 	if err := os.WriteFile(s.config(), append(good, '#'), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if s.update("sk-demo-only-9999", "another", false) == nil {
+	if s.update("sk-demo-only-9999", "another") == nil {
 		t.Fatal("未保护外部编辑")
 	}
 	if key, _ := keyring.Get(service, s.account()); key != "sk-demo-only-5678" {
@@ -161,7 +161,7 @@ func TestKeepOtherSettings(t *testing.T) {
 	if err := os.WriteFile(s.config(), original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.apply("sk-demo-only-1234", "first", false); err != nil {
+	if err := s.apply("sk-demo-only-1234", "first"); err != nil {
 		t.Fatal(err)
 	}
 	current, _ := read(s.config())
@@ -173,25 +173,29 @@ func TestKeepOtherSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, tc := range [][2]string{{"first", "foreign"}, {endpoint, "https://example.invalid"}, {"--provider-auth", "--other"}, {"# header", "# altered"}} {
+	for _, tc := range [][2]string{{"first", "foreign"}, {endpoint, "https://example.invalid"}, {"local-image-extension", "changed"}, {"# header", "# altered"}} {
 		write(bytes.Replace(edit(current), []byte(tc[0]), []byte(tc[1]), 1))
-		if s.importKey("sk-demo-only-5678", false) == nil || s.restore() == nil {
+		if s.importKey("sk-demo-only-5678") == nil || s.restore() == nil {
 			t.Fatal("接入冲突未拦截", tc[0])
 		}
 	}
 	write(edit(current))
-	if err := s.importKey("sk-demo-only-5678", false); err != nil {
+	if err := s.importKey("sk-demo-only-5678"); err != nil {
 		t.Fatal(err)
 	}
+	afterImport, _ := read(s.config())
+	if !bytes.Equal(afterImport, bytes.Replace(edit(current), []byte("sk-demo-only-1234"), []byte("sk-demo-only-5678"), 1)) {
+		t.Fatal("更换密钥未保留外部修改")
+	}
 	keyring.MockInitWithError(os.ErrPermission)
-	if s.update("sk-demo-only-9999", "second", false) == nil {
+	if s.update("sk-demo-only-9999", "second") == nil {
 		t.Fatal("凭据库故障未报告")
 	}
-	if b, _ := read(s.config()); !bytes.Equal(b, edit(current)) {
+	if b, _ := read(s.config()); !bytes.Equal(b, afterImport) {
 		t.Fatal("模型未回滚")
 	}
 	keyring.MockInit()
-	if err := s.update("sk-demo-only-5678", "next", false); err != nil {
+	if err := s.update("sk-demo-only-5678", "next"); err != nil {
 		t.Fatal(err)
 	}
 	if s.currentModel() != "next" {
@@ -234,15 +238,11 @@ func TestImageExtensionLifecycle(t *testing.T) {
 		}
 		p := doc.Providers[provider]
 		headers, _ := p["http_headers"].(map[string]any)
-		if want != "" {
-			if p["requires_openai_auth"] != false || p["experimental_bearer_token"] != want || headers["x-openai-actor-authorization"] != "local-image-extension" || p["auth"] != nil {
-				t.Fatal("生图配置错误")
-			}
-		} else if p["auth"] == nil || p["http_headers"] != nil || p["experimental_bearer_token"] != nil {
-			t.Fatal("关闭生图后认证配置错误")
+		if p["requires_openai_auth"] != false || p["experimental_bearer_token"] != want || headers["x-openai-actor-authorization"] != "local-image-extension" || p["auth"] != nil {
+			t.Fatal("生图配置错误")
 		}
-		profile, err := d.Call("profile", "", "", "", false)
-		if err != nil || profile["images"] != (want != "") || len(profile) != 2 {
+		profile, err := d.Call("profile", "", "", "")
+		if err != nil || len(profile) != 1 || profile["model"] != "demo" {
 			t.Fatal("设置回显错误")
 		}
 		for _, path := range []string{s.state(), s.backup()} {
@@ -252,7 +252,7 @@ func TestImageExtensionLifecycle(t *testing.T) {
 			}
 		}
 	}
-	if res, err := d.Call("apply", first, "demo", "", true); err != nil || res["error"] != false {
+	if res, err := d.Call("apply", first, "demo", ""); err != nil || res["error"] != false {
 		t.Fatal("启用失败")
 	}
 	check(first)
@@ -261,20 +261,16 @@ func TestImageExtensionLifecycle(t *testing.T) {
 	if err := os.WriteFile(s.config(), edit(b), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.importKey(second, true); err != nil {
+	if err := s.importKey(second); err != nil {
 		t.Fatal(err)
 	}
 	check(second)
-	if err := s.update("", "demo", false); err != nil {
-		t.Fatal(err)
-	}
-	check("")
-	if err := s.update("", "demo", true); err != nil {
+	if err := s.update("", "demo"); err != nil {
 		t.Fatal(err)
 	}
 	check(second)
 	keyring.MockInitWithError(os.ErrPermission)
-	if s.update(first, "demo", true) == nil {
+	if s.update(first, "demo") == nil {
 		t.Fatal("未报告凭据库错误")
 	}
 	check(second)
@@ -284,5 +280,38 @@ func TestImageExtensionLifecycle(t *testing.T) {
 	}
 	if got, _ := read(s.config()); !bytes.Equal(got, edit(original)) {
 		t.Fatal("恢复未保留独立修改")
+	}
+}
+
+func TestUpgradeCommandAuth(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	s := settings{dir, filepath.Join(dir, "app")}
+	const key = "synthetic-migration-key"
+	if err := s.apply(key, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := configure(nil, s.helper(), "demo", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, _ := read(s.state())
+	cur, _ := read(s.config())
+	state = bytes.Replace(state, []byte(hash(cur)), []byte(hash(legacy)), 1)
+	if atomic(s.config(), legacy, 0600) != nil || atomic(s.state(), state, 0600) != nil {
+		t.Fatal("旧版配置准备失败")
+	}
+	if err := s.update("", "demo"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := read(s.config())
+	if managedImageKey(b) != key || bytes.Contains(b, []byte("--provider-auth")) {
+		t.Fatal("旧版配置未迁移")
+	}
+	if err := s.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.config()); !os.IsNotExist(err) {
+		t.Fatal("恢复失败")
 	}
 }

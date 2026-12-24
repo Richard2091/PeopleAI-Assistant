@@ -2,7 +2,6 @@
 import { computed, ref, onMounted, onUnmounted, nextTick } from "vue";
 import { call, type Status } from "./api";
 import { prompts } from "./prompts";
-import ImageOption from "./ImageOption.vue";
 import Hero from "./Hero.vue";
 defineProps<{ version: string }>();
 type Confirm = keyof typeof prompts;
@@ -52,12 +51,6 @@ const state = computed(() =>
           ? "未连接"
           : "等待导入",
 );
-const images = ref(false);
-async function loadProfile() {
-  const profile = await call("profile");
-  model.value = profile.model;
-  images.value = profile.images;
-}
 const busy = ref(false),
   expanded = ref(false),
   bad = ref(false);
@@ -140,14 +133,13 @@ async function run(action: Task, confirmed = false) {
       manual ? key.value.trim() : "",
       manual ? model.value.trim() : "",
       id,
-      images.value,
     );
     message.value = r.message;
     bad.value = r.error;
     if (!r.error && ["accept", "apply", "update", "restore"].includes(action)) {
       key.value = "";
       expanded.value = false;
-      await loadProfile();
+      model.value = (await call("profile")).model;
     }
   } catch {
     bad.value = true;
@@ -176,7 +168,7 @@ onMounted(async () => {
   timer = window.setInterval(poll, 900);
   void poll();
   try {
-    await loadProfile();
+    model.value = (await call("profile")).model;
   } catch {
     message.value = "请在「更多设置」中手动填写模型。";
   }
@@ -219,7 +211,6 @@ onUnmounted(() => {
             {{ state }}
           </div>
         </div>
-        <ImageOption v-if="ready" v-model="images" :disabled="busy" />
         <button
           v-if="ready"
           class="primary"
@@ -230,7 +221,7 @@ onUnmounted(() => {
           {{ configured ? "确认更换密钥" : "确认接入" }}
         </button>
       </div>
-      <small class="note">自动备份原设置 · {{ images ? "生图密钥会明文写入 config.toml" : "密钥保存于系统凭据库" }}</small>
+      <small class="note">自动配置 Codex 生图 · 密钥会明文写入 config.toml</small>
       <button
         v-if="incoming"
         id="cancel"
@@ -285,7 +276,6 @@ onUnmounted(() => {
           spellcheck="false"
           placeholder="输入模型名称"
         />
-        <ImageOption v-model="images" :disabled="busy" />
         <div class="form-actions">
           <button :disabled="busy" type="button" id="test" @click="run('test')">
             测试连接</button
@@ -321,12 +311,7 @@ onUnmounted(() => {
   >
     <div class="card">
       <h2 id="prompt">{{ prompts[prompt][0] }}</h2>
-      <p id="detail">
-        {{ prompts[prompt][1] }}
-        <template v-if="images && (prompt === 'apply' || prompt === 'update')">
-          启用生图会将密钥明文写入 config.toml。
-        </template>
-      </p>
+      <p id="detail">{{ prompts[prompt][1] }}</p>
       <div class="actions">
         <button id="back" ref="back" @click="dismiss">取消</button
         ><button class="primary" @click="run(prompt, true)">
