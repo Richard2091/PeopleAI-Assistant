@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"github.com/syndtr/goleveldb/leveldb"
 	"os"
 	"path/filepath"
@@ -84,7 +85,7 @@ func TestZHInvalid(t *testing.T) {
 		t.Fatal(e)
 	}
 	db.Close()
-	if _, e := localizeDir(dir); e != invalidCache {
+	if _, e := localizeDir(dir); !errors.Is(e, invalidCache) {
 		t.Fatal(e)
 	}
 	db = testDB(t, dir)
@@ -99,5 +100,46 @@ func TestZHInvalid(t *testing.T) {
 	}
 	if _, e := os.Stat(dir); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestZHDeviceIDFormats(t *testing.T) {
+	const id = "12345678-1234-4234-8234-123456789abc"
+	for _, raw := range []string{id, "null", "12345678-1234-4234-8234-123456789abz"} {
+		t.Run(raw, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "leveldb")
+			db := testDB(t, dir)
+			key := []byte(origin + stable)
+			if e := db.Put(key, []byte("\x01"+raw), nil); e != nil {
+				t.Fatal(e)
+			}
+			db.Close()
+			before, e := os.ReadFile(filepath.Join(dir, "CURRENT"))
+			if e != nil {
+				t.Fatal(e)
+			}
+			_, e = localizeDir(dir)
+			if raw == id {
+				if e != nil {
+					t.Fatal(e)
+				}
+			} else {
+				if !errors.Is(e, invalidCache) {
+					t.Fatal(e)
+				}
+				after, e := os.ReadFile(filepath.Join(dir, "CURRENT"))
+				if e != nil || string(before) != string(after) {
+					t.Fatal("只读检查失败时更换了清单")
+				}
+			}
+			db = testDB(t, dir)
+			if got, e := db.Get(key, nil); e != nil || string(got) != "\x01"+raw {
+				t.Fatal("设备标识被改写")
+			}
+			_, e = db.Get([]byte(origin+evaluationName(id, "")), nil)
+			if raw == id && e != nil || raw != id && e != leveldb.ErrNotFound {
+				t.Fatal("语言记录异常", e)
+			}
+		})
 	}
 }

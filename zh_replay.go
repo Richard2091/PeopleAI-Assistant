@@ -82,15 +82,23 @@ func (s *manifestState) read(data []byte) error {
 	return nil
 }
 
+type recordDrops struct{ dropped bool }
+
+func (d *recordDrops) Drop(error) { d.dropped = true }
+
 func scanRecords(st storage.Storage, fd storage.FileDesc, visit func([]byte) error) error {
 	f, e := st.Open(fd)
 	if e != nil {
 		return e
 	}
 	defer f.Close()
-	j := journal.NewReader(f, nil, true, true)
+	var drops recordDrops
+	j := journal.NewReader(f, &drops, true, true)
 	for {
 		r, e := j.Next()
+		if drops.dropped {
+			return unreadableDB
+		}
 		if e == io.EOF {
 			return nil
 		}
@@ -169,29 +177,39 @@ func replayView(st storage.Storage) (storage.Storage, error) {
 	return replayStorage{st, fd, buf.Bytes()}, nil
 }
 
-func openLanguageDB(st storage.Storage) (*leveldb.DB, error) {
+func writeLanguage(st storage.Storage) error {
 	opts := &opt.Options{ErrorIfMissing: true, Strict: opt.StrictAll, ReadOnly: true}
 	probe, e := leveldb.Open(st, opts)
 	if e != nil {
 		if !strings.Contains(e.Error(), "batch corrupted: invalid sequence number") {
-			return nil, unreadableDB
+			return unreadableDB
 		}
 		st, e = replayView(st)
 		if e != nil {
-			return nil, unreadableDB
+			return unreadableDB
 		}
 		probe, e = leveldb.Open(st, opts)
 		if e != nil {
-			return nil, unreadableDB
+			return unreadableDB
 		}
 	}
+	// 持有目录锁，在只读视图中准备完整批次，格式检查失败时不触发可写恢复。
+	batch := new(leveldb.Batch)
+	err := prepareLanguage(probe, batch)
 	if probe.Close() != nil {
-		return nil, unreadableDB
+		return unreadableDB
+	}
+	if err != nil {
+		return err
 	}
 	opts.ReadOnly = false
 	db, e := leveldb.Open(st, opts)
 	if e != nil {
-		return nil, unreadableDB
+		return unreadableDB
 	}
-	return db, nil
+	writeErr := db.Write(batch, &opt.WriteOptions{Sync: true})
+	if db.Close() != nil || writeErr != nil {
+		return diskErr
+	}
+	return nil
 }

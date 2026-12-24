@@ -8,12 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"github.com/syndtr/goleveldb/leveldb"
-	"github.com/syndtr/goleveldb/leveldb/opt"
+
 	"github.com/syndtr/goleveldb/leveldb/storage"
 	"github.com/syndtr/goleveldb/leveldb/util"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -188,11 +189,19 @@ func enableLanguage(record zhObject, id string, now int64) error {
 	return nil
 }
 
-func updateLanguage(db *leveldb.DB) error {
-	batch := new(leveldb.Batch)
+var bareDeviceID = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+func prepareLanguage(db *leveldb.DB, batch *leveldb.Batch) error {
 	var id string
-	if e := readZH(db, stable, &id); e != nil {
-		return e
+	raw, err := db.Get([]byte(origin+stable), nil)
+	switch {
+	case err == leveldb.ErrNotFound:
+	case err != nil:
+		return unreadableDB
+	case len(raw) == 37 && raw[0] == 1 && bareDeviceID.Match(raw[1:]):
+		id = string(raw[1:])
+	case decodeZH(raw, &id) != nil || id == "":
+		return fmt.Errorf("设备标识：%w", invalidCache)
 	}
 	if id == "" {
 		var b [16]byte
@@ -206,7 +215,7 @@ func updateLanguage(db *leveldb.DB) error {
 	}
 	times := zhObject{}
 	if readZH(db, modified, &times) != nil || times == nil {
-		return invalidCache
+		return fmt.Errorf("时间索引：%w", invalidCache)
 	}
 	names := map[string]bool{evaluationName(id, ""): true, evaluationName(id, "ua-"+id): true}
 	for k := range times {
@@ -226,10 +235,10 @@ func updateLanguage(db *leveldb.DB) error {
 	for name := range names {
 		row := zhObject{}
 		if readZH(db, name, &row) != nil || row == nil {
-			return invalidCache
+			return fmt.Errorf("账号记录：%w", invalidCache)
 		}
 		if e := enableLanguage(row, id, now); e != nil {
-			return e
+			return fmt.Errorf("语言设置：%w", e)
 		}
 		if e := putZH(batch, name, row); e != nil {
 			return e
@@ -238,9 +247,6 @@ func updateLanguage(db *leveldb.DB) error {
 	}
 	if e := putZH(batch, modified, times); e != nil {
 		return e
-	}
-	if db.Write(batch, &opt.WriteOptions{Sync: true}) != nil {
-		return diskErr
 	}
 	return nil
 }
@@ -315,15 +321,7 @@ func localizeDir(dir string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	db, e := openLanguageDB(st)
-	if e != nil {
-		return backup, e
-	}
-	e = updateLanguage(db)
-	if db.Close() != nil {
-		return backup, diskErr
-	}
-	return backup, e
+	return backup, writeLanguage(st)
 }
 func (s settings) localize() (string, error) {
 	return localizeDirs(caches())

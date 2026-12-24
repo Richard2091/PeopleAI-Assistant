@@ -53,7 +53,7 @@ func TestZHReplay(t *testing.T) {
 				return append(binary.LittleEndian.AppendUint32(header, 1), b.Dump()...)
 			}
 			write(storage.FileDesc{Type: storage.TypeJournal, Num: 2}, batch(10, "a"), batch(tc.second, "b"))
-			db, e := openLanguageDB(st)
+			e := writeLanguage(st)
 			if !tc.ok {
 				if e != unreadableDB {
 					t.Fatal("未阻止异常日志", e)
@@ -63,10 +63,7 @@ func TestZHReplay(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			if updateLanguage(db) != nil || db.Close() != nil {
-				t.Fatal("写入失败")
-			}
-			db, e = openLanguageDB(st)
+			db, e := leveldb.Open(st, nil)
 			if e != nil {
 				t.Fatal(e)
 			}
