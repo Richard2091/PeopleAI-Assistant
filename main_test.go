@@ -20,7 +20,7 @@ func TestRoundTrip(t *testing.T) {
 		if data != "" {
 			os.WriteFile(s.config(), []byte(data), 0600)
 		}
-		if e := s.apply("sample-for-tests-only", "gpt-6.3-astra"); e != nil {
+		if e := s.apply("sample-for-tests-only", "gpt-6.3-astra", false); e != nil {
 			t.Fatal(e)
 		}
 		b, _ := os.ReadFile(s.config())
@@ -30,7 +30,7 @@ func TestRoundTrip(t *testing.T) {
 		if strings.Contains(data, "# keep") && !bytes.Contains(b, []byte("# keep")) {
 			t.Fatal("comment lost")
 		}
-		if s.apply("sample-for-tests-only", "other") == nil {
+		if s.apply("sample-for-tests-only", "other", false) == nil {
 			t.Fatal("overwrote backup")
 		}
 		os.WriteFile(s.config(), append(b, '#'), 0600)
@@ -52,7 +52,7 @@ func TestRoundTrip(t *testing.T) {
 }
 func TestReject(t *testing.T) {
 	for _, v := range []string{"model = [", "[model_providers.peopleai_desktop]", "model=3"} {
-		if _, e := configure([]byte(v), "helper", "demo"); e == nil {
+		if _, e := configure([]byte(v), "helper", "demo", ""); e == nil {
 			t.Error("accepted malformed or conflicting configuration")
 		}
 	}
@@ -82,7 +82,7 @@ func TestOfficialConfig(t *testing.T) {
 		t.Skip("optional client")
 	}
 	d := t.TempDir()
-	b, e := configure(nil, filepath.Join(d, "helper"), "gpt-6.3-astra")
+	b, e := configure(nil, filepath.Join(d, "helper"), "gpt-6.3-astra", "")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -107,7 +107,7 @@ func TestEditConfiguration(t *testing.T) {
 	if err := os.WriteFile(s.config(), original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.apply("sk-demo-only-1234", "first"); err != nil {
+	if err := s.apply("sk-demo-only-1234", "first", false); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ model, key, expect string }{
@@ -136,7 +136,7 @@ func TestEditConfiguration(t *testing.T) {
 	if err := os.WriteFile(s.config(), append(good, '#'), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if s.update("sk-demo-only-9999", "another") == nil {
+	if s.update("sk-demo-only-9999", "another", false) == nil {
 		t.Fatal("未保护外部编辑")
 	}
 	if key, _ := keyring.Get(service, s.account()); key != "sk-demo-only-5678" {
@@ -161,7 +161,7 @@ func TestKeepOtherSettings(t *testing.T) {
 	if err := os.WriteFile(s.config(), original, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.apply("sk-demo-only-1234", "first"); err != nil {
+	if err := s.apply("sk-demo-only-1234", "first", false); err != nil {
 		t.Fatal(err)
 	}
 	current, _ := read(s.config())
@@ -175,23 +175,23 @@ func TestKeepOtherSettings(t *testing.T) {
 	}
 	for _, tc := range [][2]string{{"first", "foreign"}, {endpoint, "https://example.invalid"}, {"--provider-auth", "--other"}, {"# header", "# altered"}} {
 		write(bytes.Replace(edit(current), []byte(tc[0]), []byte(tc[1]), 1))
-		if s.importKey("sk-demo-only-5678") == nil || s.restore() == nil {
+		if s.importKey("sk-demo-only-5678", false) == nil || s.restore() == nil {
 			t.Fatal("接入冲突未拦截", tc[0])
 		}
 	}
 	write(edit(current))
-	if err := s.importKey("sk-demo-only-5678"); err != nil {
+	if err := s.importKey("sk-demo-only-5678", false); err != nil {
 		t.Fatal(err)
 	}
 	keyring.MockInitWithError(os.ErrPermission)
-	if s.update("sk-demo-only-9999", "second") == nil {
+	if s.update("sk-demo-only-9999", "second", false) == nil {
 		t.Fatal("凭据库故障未报告")
 	}
 	if b, _ := read(s.config()); !bytes.Equal(b, edit(current)) {
 		t.Fatal("模型未回滚")
 	}
 	keyring.MockInit()
-	if err := s.update("sk-demo-only-5678", "next"); err != nil {
+	if err := s.update("sk-demo-only-5678", "next", false); err != nil {
 		t.Fatal(err)
 	}
 	if s.currentModel() != "next" {
@@ -210,5 +210,79 @@ func TestKeepOtherSettings(t *testing.T) {
 	keyring.MockInit()
 	if err := s.restore(); err != nil {
 		t.Fatal(err)
+	}
+}
+func TestImageExtensionLifecycle(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	s := settings{dir, filepath.Join(dir, "app")}
+	d := Desktop{s: s}
+	original := []byte("[model_providers.other]\nname='other'\n[projects.demo]\nvalue=1\n")
+	if err := os.WriteFile(s.config(), original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	const first = "test-image-only-1234"
+	const second = "test-image-only-5678"
+	check := func(want string) {
+		t.Helper()
+		b, _ := read(s.config())
+		var doc struct {
+			Providers map[string]map[string]any `toml:"model_providers"`
+		}
+		if toml.Unmarshal(b, &doc) != nil {
+			t.Fatal("配置无法解析")
+		}
+		p := doc.Providers[provider]
+		headers, _ := p["http_headers"].(map[string]any)
+		if want != "" {
+			if p["requires_openai_auth"] != false || p["experimental_bearer_token"] != want || headers["x-openai-actor-authorization"] != "local-image-extension" || p["auth"] != nil {
+				t.Fatal("生图配置错误")
+			}
+		} else if p["auth"] == nil || p["http_headers"] != nil || p["experimental_bearer_token"] != nil {
+			t.Fatal("关闭生图后认证配置错误")
+		}
+		profile, err := d.Call("profile", "", "", "", false)
+		if err != nil || profile["images"] != (want != "") || len(profile) != 2 {
+			t.Fatal("设置回显错误")
+		}
+		for _, path := range []string{s.state(), s.backup()} {
+			data, _ := read(path)
+			if bytes.Contains(data, []byte(first)) || bytes.Contains(data, []byte(second)) {
+				t.Fatal("备份或恢复记录含新密钥")
+			}
+		}
+	}
+	if res, err := d.Call("apply", first, "demo", "", true); err != nil || res["error"] != false {
+		t.Fatal("启用失败")
+	}
+	check(first)
+	edit := func(b []byte) []byte { return bytes.Replace(b, []byte("value=1"), []byte("value=2"), 1) }
+	b, _ := read(s.config())
+	if err := os.WriteFile(s.config(), edit(b), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.importKey(second, true); err != nil {
+		t.Fatal(err)
+	}
+	check(second)
+	if err := s.update("", "demo", false); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+	if err := s.update("", "demo", true); err != nil {
+		t.Fatal(err)
+	}
+	check(second)
+	keyring.MockInitWithError(os.ErrPermission)
+	if s.update(first, "demo", true) == nil {
+		t.Fatal("未报告凭据库错误")
+	}
+	check(second)
+	keyring.MockInit()
+	if err := s.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := read(s.config()); !bytes.Equal(got, edit(original)) {
+		t.Fatal("恢复未保留独立修改")
 	}
 }

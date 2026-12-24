@@ -34,7 +34,15 @@ Windows 双击下载的程序即可。苹果电脑解压后双击应用。首次
 
 工作目录为用户目录下的 .codex/peopleai-assistant，若设置了绝对路径 CODEX_HOME 则跟随该路径。助手将原 config.toml 备份到 original.bak 并记录前后摘要。该备份可能含原有敏感配置，应按原文件同等保护。助手不读写 auth.json。配置启用期间请勿移动工作目录或删除其中的凭据辅助程序。
 
-新密钥保存在 Windows 凭据管理器或 macOS 钥匙串中，服务标识为 cn.404exception.peopleai。官方客户端通过 model_providers.peopleai_desktop.auth.command 启动辅助程序，通过管道获取凭据。请只在可信用户环境使用。已有同名配置时停止操作。若原文件不存在，恢复时移除本次生成的文件。意外退出后先核对原配置、备份及恢复记录，确认没有其他实例在写入后再处理残留的 lock 目录。
+### Codex 生图
+
+网页一键导入确认页和「更多设置」都可以勾选「启用 Codex 生图」，默认关闭。已有配置可留空密钥并保存，助手会使用系统凭据库中已保存的人民的AI密钥。首次接入使用本次导入或填写的密钥，不读取其他服务的密钥或 auth.json。保存后重启客户端。测试连接只检查模型列表，实际生图还需中转服务和账户支持。
+
+开启后，助手在 `[model_providers.peopleai_desktop]` 中设置 `requires_openai_auth = false`、`experimental_bearer_token` 和 `http_headers = { "x-openai-actor-authorization" = "local-image-extension" }`，停用该服务的命令认证。**密钥会同时明文保存在 config.toml 中，请勿分享文件或将其提交到版本库。** 更换密钥会同步更新该字段。取消勾选并保存会移除助手写入的生图密钥和请求头，恢复命令认证。恢复原配置时仍使用首次接入前的备份。
+
+### 凭据与恢复
+
+新密钥保存在 Windows 凭据管理器或 macOS 钥匙串中，服务标识为 cn.404exception.peopleai。关闭生图时，官方客户端通过 model_providers.peopleai_desktop.auth.command 启动辅助程序，通过管道获取凭据。请只在可信用户环境使用。已有同名配置时停止操作。若原文件不存在，恢复时移除本次生成的文件。意外退出后先核对原配置、备份及恢复记录，确认没有其他实例在写入后再处理残留的 lock 目录。
 
 ## 发布新版本
 

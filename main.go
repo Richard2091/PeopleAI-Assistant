@@ -28,7 +28,10 @@ func assets() fs.FS { f, _ := fs.Sub(ui, "frontend/dist"); return f }
 //go:embed THIRD_PARTY.txt
 var licenses []byte
 
-type request struct{ Action, Key, Model, ID string }
+type request struct {
+	Action, Key, Model, ID string
+	Images                 bool
+}
 
 var startupError string
 var installErr = errors.New("安装未完成，请检查目录权限和可用空间后重试。")
@@ -74,7 +77,7 @@ func (s settings) action(in request) (string, error) {
 		if !modelPattern.MatchString(in.Model) {
 			return "", errors.New("请检查模型名称。")
 		}
-		return "已更新配置，请重新打开 ChatGPT。", s.update(in.Key, in.Model)
+		return "已更新配置，请重新打开 ChatGPT。", s.update(in.Key, in.Model, in.Images)
 	case "accept":
 		key := incoming.take(in.ID)
 		if !validKey(key) {
@@ -83,7 +86,7 @@ func (s settings) action(in request) (string, error) {
 		if _, e := testConnection(key); e != nil {
 			return "", e
 		}
-		return "导入成功，请重新打开 ChatGPT。", s.importKey(key)
+		return "导入成功，请重新打开 ChatGPT。", s.importKey(key, in.Images)
 	case "check":
 		_, e := os.Stat(s.state())
 		status := "尚未接管配置"
@@ -97,7 +100,7 @@ func (s settings) action(in request) (string, error) {
 		if !modelPattern.MatchString(in.Model) {
 			return "", errors.New("请检查模型名称。")
 		}
-		return "已保存并备份配置。请重新打开客户端，发送一条测试消息。", s.apply(in.Key, in.Model)
+		return "已保存并备份配置。请重新打开客户端，发送一条测试消息。", s.apply(in.Key, in.Model, in.Images)
 	case "restore":
 		return "原配置已恢复。请重新打开客户端。", s.restore()
 	case "zh":
@@ -141,7 +144,7 @@ func viewHandler(s settings, host, nonce string, quit chan struct{}, setup *inst
 			io.WriteString(w, `{}`)
 			return
 		}
-		resp, e := d.Call(in.Action, in.Key, in.Model, in.ID)
+		resp, e := d.Call(in.Action, in.Key, in.Model, in.ID, in.Images)
 		if e != nil {
 			if errors.Is(e, busyErr) {
 				w.WriteHeader(409)

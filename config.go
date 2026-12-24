@@ -91,7 +91,7 @@ type change struct {
 }
 
 // Use value offsets only. Keep comments, key order, multiline strings and unrelated tables intact.
-func configure(src []byte, helper, model string) ([]byte, error) {
+func configure(src []byte, helper, model, imageKey string) ([]byte, error) {
 	bom := []byte{239, 187, 191}
 	b := bytes.TrimPrefix(src, bom)
 	var doc map[string]any
@@ -142,15 +142,27 @@ func configure(src []byte, helper, model string) ([]byte, error) {
 			top += fmt.Sprintf("%s = %q\n", k, v)
 		}
 	}
-	table, e := toml.Marshal(map[string]any{"name": "人民的AI", "base_url": endpoint, "requires_openai_auth": false, "wire_api": "responses", "supports_websockets": false})
+	providerFields := map[string]any{"name": "人民的AI", "base_url": endpoint, "requires_openai_auth": false, "wire_api": "responses", "supports_websockets": false}
+	if imageKey != "" {
+		if !validKey(imageKey) {
+			return nil, unsafeConfig
+		}
+		providerFields["experimental_bearer_token"] = imageKey
+	}
+	table, e := toml.Marshal(providerFields)
 	if e != nil {
 		return nil, unsafeConfig
 	}
-	auth, e := toml.Marshal(map[string]any{"command": helper, "args": []string{"--provider-auth"}, "timeout_ms": 30000})
-	if e != nil {
-		return nil, unsafeConfig
+	out := []byte(fmt.Sprintf("%s%s\n[model_providers.%s]\n%s", top, b, provider, table))
+	if imageKey != "" {
+		out = append(out, `http_headers = { "x-openai-actor-authorization" = "local-image-extension" }`+"\n"...)
+	} else {
+		auth, e := toml.Marshal(map[string]any{"command": helper, "args": []string{"--provider-auth"}, "timeout_ms": 30000})
+		if e != nil {
+			return nil, unsafeConfig
+		}
+		out = append(out, fmt.Sprintf("\n[model_providers.%s.auth]\n%s", provider, auth)...)
 	}
-	out := []byte(fmt.Sprintf("%s%s\n[model_providers.%s]\n%s\n[model_providers.%s.auth]\n%s", top, b, provider, table, provider, auth))
 	var check map[string]any
 	if toml.Unmarshal(out, &check) != nil || check["model_provider"] != provider || check["model"] != model {
 		return nil, unsafeConfig
@@ -185,9 +197,25 @@ func readModel(b []byte) string {
 	return ""
 }
 
+// 只读取助手托管的服务，供重建配置和校验恢复摘要使用。
+func managedImageKey(b []byte) string {
+	var doc struct {
+		Providers map[string]struct {
+			Token string `toml:"experimental_bearer_token"`
+		} `toml:"model_providers"`
+	}
+	if toml.Unmarshal(bytes.TrimPrefix(b, []byte{239, 187, 191}), &doc) != nil {
+		return ""
+	}
+	return doc.Providers[provider].Token
+}
+
 func (s settings) backup() string  { return filepath.Join(s.Data, "original.bak") }
 func (s settings) account() string { return hash([]byte(s.Dir)) }
-func (s settings) apply(key, model string) error {
+func (s settings) apply(key, model string, images bool) error {
+	if !validKey(key) {
+		return unsafeConfig
+	}
 	if os.MkdirAll(s.Data, 0700) != nil {
 		return diskErr
 	}
@@ -206,7 +234,11 @@ func (s settings) apply(key, model string) error {
 	if e != nil {
 		return e
 	}
-	next, e := configure(old, s.helper(), model)
+	var imageKey string
+	if images {
+		imageKey = key
+	}
+	next, e := configure(old, s.helper(), model, imageKey)
 	if e != nil {
 		return e
 	}
@@ -252,7 +284,8 @@ func (s settings) restoreSource(a snapshot, old, cur []byte) ([]byte, error) {
 	if model == "" {
 		return nil, conflict
 	}
-	expected, e := configure(old, s.helper(), model)
+	imageKey := managedImageKey(cur)
+	expected, e := configure(old, s.helper(), model, imageKey)
 	if e != nil || (hash(expected) != a.After && hash(expected) != a.Pending) {
 		return nil, conflict
 	}
@@ -284,7 +317,7 @@ func (s settings) restoreSource(a snapshot, old, cur []byte) ([]byte, error) {
 		return nil, conflict
 	}
 	restored := bytes.Join([][]byte{before, body[len(after):]}, nil)
-	check, e := configure(restored, s.helper(), model)
+	check, e := configure(restored, s.helper(), model, imageKey)
 	if e != nil || !bytes.Equal(check, cur) {
 		return nil, conflict
 	}
@@ -351,18 +384,18 @@ func validKey(v string) bool {
 }
 
 // 更换密钥时保留第一次接入前的备份，接入字段冲突时中止更新。
-func (s settings) importKey(key string) error {
+func (s settings) importKey(key string, images bool) error {
 	if !validKey(key) {
 		return unsafeConfig
 	}
 	if _, e := os.Stat(s.state()); os.IsNotExist(e) {
-		return s.apply(key, s.currentModel())
+		return s.apply(key, s.currentModel(), images)
 	}
-	return s.update(key, "")
+	return s.update(key, "", images)
 }
 
 // 修改默认模型时保留首次接入前的备份。中途退出仍可从新旧两种受管状态恢复。
-func (s settings) update(key, model string) error {
+func (s settings) update(key, model string, images bool) error {
 	if (key != "" && !validKey(key)) || (model != "" && !modelPattern.MatchString(model)) || (key == "" && model == "") {
 		return unsafeConfig
 	}
@@ -390,16 +423,33 @@ func (s settings) update(key, model string) error {
 	}
 	var changed bool
 	var written string
-	if model != "" && model != readModel(cur) {
-		next, e := configure(base, s.helper(), model)
+	previousModel, previousKey := readModel(cur), managedImageKey(cur)
+	if model == "" {
+		model = previousModel
+	}
+	var imageKey string
+	if images {
+		imageKey = key
+		if imageKey == "" {
+			imageKey, e = keyring.Get(service, s.account())
+			if e != nil || !validKey(imageKey) {
+				return errors.New("未能读取已保存的密钥，请重新填写。")
+			}
+		}
+	}
+	if model != previousModel || imageKey != previousKey {
+		if !modelPattern.MatchString(model) {
+			return unsafeConfig
+		}
+		next, e := configure(base, s.helper(), model, imageKey)
 		if e != nil {
 			return e
 		}
-		prev, e := configure(old, s.helper(), readModel(cur))
+		prev, e := configure(old, s.helper(), previousModel, previousKey)
 		if e != nil {
 			return e
 		}
-		canonical, e := configure(old, s.helper(), model)
+		canonical, e := configure(old, s.helper(), model, imageKey)
 		if e != nil {
 			return e
 		}

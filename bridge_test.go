@@ -17,7 +17,7 @@ func TestImport(t *testing.T) {
 	orig := []byte("model='test'\n# retain\n")
 	os.WriteFile(s.config(), orig, 0600)
 	for _, key := range []string{"sk-demo-only-1234", "sk-demo-only-5678"} {
-		if e := s.importKey(key); e != nil {
+		if e := s.importKey(key, false); e != nil {
 			t.Fatal(e)
 		}
 		if k, e := keyring.Get(service, s.account()); e != nil || k != key {

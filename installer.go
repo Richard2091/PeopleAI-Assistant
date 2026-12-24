@@ -8,7 +8,7 @@ import (
 	"sync"
 )
 
-const version = "0.5.0"
+const version = "0.5.1"
 
 var setupDone = make(chan struct{})
 var runningErr = errors.New("请先退出已打开的人民的AI助手，再点击重试。无需关闭正在使用的聊天客户端。")

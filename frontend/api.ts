@@ -24,7 +24,7 @@ export interface Status {
 interface Replies {
   boot: { version: string; setup: boolean; platform: string };
   status: Status;
-  profile: { model: string };
+  profile: { model: string; images: boolean };
   licenses: { text: string };
 }
 type Reply<A extends Action> = A extends keyof Replies
@@ -42,6 +42,7 @@ declare global {
             key: string,
             model: string,
             id: string,
+            images: boolean,
           ) => Promise<unknown>;
         };
       };
@@ -61,6 +62,7 @@ export async function call<A extends Action>(
   key = "",
   model = "",
   id = "",
+  images = false,
 ): Promise<Reply<A>> {
   if (window.go?.main?.Desktop)
     return (await window.go.main.Desktop.Call(
@@ -68,12 +70,13 @@ export async function call<A extends Action>(
       key,
       model,
       id,
+      images,
     )) as Reply<A>;
   if (!token) throw Error("桌面服务尚未就绪");
   const r = await fetch("/do", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Assistant": token },
-    body: JSON.stringify({ action, key, model, id }),
+    body: JSON.stringify({ action, key, model, id, images }),
   });
   if (!r.ok) throw Error("无法完成操作，请重试。");
   return r.json();
