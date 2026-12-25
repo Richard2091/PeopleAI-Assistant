@@ -1,10 +1,10 @@
 # 人民的AI
 
-从[最新正式版](https://github.com/Richard2091/PeopleAI-Assistant/releases/latest)下载适合你电脑的安装包。Windows 使用 `.exe`，苹果电脑使用 `.zip`。常见英特尔和 AMD 电脑选 `amd64`，苹果芯片和骁龙电脑选 `arm64`。可对照同一版本的 `PeopleAI-v0.5.2-SHA256SUMS.txt` 核对文件。升级前请退出旧版。
+从[最新正式版](https://github.com/Richard2091/PeopleAI-Assistant/releases/latest)下载适合你电脑的安装包。Windows 使用 `.exe`，苹果电脑使用 `.zip`。常见英特尔和 AMD 电脑选 `amd64`，苹果芯片和骁龙电脑选 `arm64`。可对照同一版本的 `PeopleAI-v0.5.3-SHA256SUMS.txt` 核对文件。升级前请退出旧版。
 
 本应用使用 Windows WebView2 或 macOS WebKit。登录主站后，在电脑上打开 OpenAI 分组的「使用密钥」，点击「下载配置工具」即可下载适合当前电脑的版本。右侧箭头可展开全部四个版本，点击任一版本直接下载。
 
-密钥页会提前测速，下载进度和保存位置由浏览器管理。网页无法自动校验整包，安装前可对照官方发行版的 `PeopleAI-v0.5.2-SHA256SUMS.txt` 核对文件。测试包未做发布者签名或苹果公证，系统可能阻止启动。遇到拦截请使用网页「手动配置」，不要绕过系统安全检查。
+密钥页会提前测速，下载进度和保存位置由浏览器管理。网页无法自动校验整包，安装前可对照官方发行版的 `PeopleAI-v0.5.3-SHA256SUMS.txt` 核对文件。测试包未做发布者签名或苹果公证，系统可能阻止启动。遇到拦截请使用网页「手动配置」，不要绕过系统安全检查。
 
 Windows 双击下载的程序即可。苹果电脑解压后双击应用。首次运行可点击「更改目录」选择文件夹，核对安装位置后点击「开始安装」。升级沿用原目录，避免产生第二份程序。检测到旧版本会显示版本号，退出旧助手后点击「立即升级」。安装完成后自动打开安装目录中的助手，看到「准备就绪」后即可导入。同版本安装包会打开已安装的副本。重复启动仅唤起现有助手。无需开机自启或常驻。安装不写入客户端配置，只有确认接入后才会备份和切换。
 
@@ -40,7 +40,7 @@ Windows 双击下载的程序即可。苹果电脑解压后双击应用。首次
 
 网页一键导入和手动保存配置时自动配置 Codex 生图，无需额外操作。旧版用户可在「更多设置」中留空密钥并保存，助手会从系统凭据库读取已保存的人民的AI密钥。保存后重启客户端。测试连接只检查模型列表，实际生图还需中转服务和账户支持。
 
-助手在 `[model_providers.peopleai_desktop]` 中设置 `requires_openai_auth = false`、`experimental_bearer_token` 和 `http_headers = { "x-openai-actor-authorization" = "local-image-extension" }`，替换旧版命令认证。**密钥会明文保存在 config.toml 中，请勿分享该文件或将其提交到版本库。** 更换密钥会同步更新该字段。恢复原配置时仍使用首次接入前的备份。
+助手在 `[model_providers.peopleai_desktop]` 中设置 `requires_openai_auth = false`、`experimental_bearer_token`、`supports_websockets = true` 和 `http_headers = { "x-openai-actor-authorization" = "local-image-extension" }`，替换旧版命令认证。0.5.3 起默认开启 `supports_websockets = true`，老用户重新导入或在「更多设置」留空密钥保存即可自动升级开启。**密钥会明文保存在 config.toml 中，请勿分享该文件或将其提交到版本库。** 更换密钥会同步更新该字段。恢复原配置时仍使用首次接入前的备份。
 
 ### 凭据与恢复
 
@@ -48,12 +48,12 @@ Windows 双击下载的程序即可。苹果电脑解压后双击应用。首次
 
 ## 发布新版本
 
-构建和校验通过后，在 GitHub Releases 中创建草稿。使用 `v主版本.次版本.修订号` 标签。构建脚本从 installer.go 读取版本号。以 v0.5.2 为例，上传以下四个文件和 `PeopleAI-v0.5.2-SHA256SUMS.txt`，核对发布资产的大小与 SHA-256。全部上传成功后发布为最新正式版。主站按发布标签和系统架构查找对应架构的安装包，缺少对应文件或官方摘要时停止自动下载。
+构建和校验通过后，在 GitHub Releases 中创建草稿。使用 `v主版本.次版本.修订号` 标签。构建脚本从 installer.go 读取版本号。以 v0.5.3 为例，上传以下四个文件和 `PeopleAI-v0.5.3-SHA256SUMS.txt`，核对发布资产的大小与 SHA-256。全部上传成功后发布为最新正式版。主站按发布标签和系统架构查找对应架构的安装包，缺少对应文件或官方摘要时停止自动下载。
 
-- `PeopleAI-v0.5.2-Windows-amd64.exe`
-- `PeopleAI-v0.5.2-Windows-arm64.exe`
-- `PeopleAI-v0.5.2-macOS-amd64.zip`
-- `PeopleAI-v0.5.2-macOS-arm64.zip`
+- `PeopleAI-v0.5.3-Windows-amd64.exe`
+- `PeopleAI-v0.5.3-Windows-arm64.exe`
+- `PeopleAI-v0.5.3-macOS-amd64.zip`
+- `PeopleAI-v0.5.3-macOS-arm64.zip`
 
 ## 构建与测试
 

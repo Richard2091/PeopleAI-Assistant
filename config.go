@@ -90,8 +90,12 @@ type change struct {
 	value      string
 }
 
-// Use value offsets only. Keep comments, key order, multiline strings and unrelated tables intact.
 func configure(src []byte, helper, model, imageKey string) ([]byte, error) {
+	return configureWithWebSockets(src, helper, model, imageKey, true)
+}
+
+// Use value offsets only. Keep comments, key order, multiline strings and unrelated tables intact.
+func configureWithWebSockets(src []byte, helper, model, imageKey string, websockets bool) ([]byte, error) {
 	bom := []byte{239, 187, 191}
 	b := bytes.TrimPrefix(src, bom)
 	var doc map[string]any
@@ -142,7 +146,7 @@ func configure(src []byte, helper, model, imageKey string) ([]byte, error) {
 			top += fmt.Sprintf("%s = %q\n", k, v)
 		}
 	}
-	providerFields := map[string]any{"name": "人民的AI", "base_url": endpoint, "requires_openai_auth": false, "wire_api": "responses", "supports_websockets": false}
+	providerFields := map[string]any{"name": "人民的AI", "base_url": endpoint, "requires_openai_auth": false, "wire_api": "responses", "supports_websockets": websockets}
 	if imageKey != "" {
 		if !validKey(imageKey) {
 			return nil, unsafeConfig
@@ -211,6 +215,18 @@ func managedImageKey(b []byte) string {
 	return doc.Providers[provider].Token
 }
 
+func managedWebSockets(b []byte) bool {
+	var doc struct {
+		Providers map[string]struct {
+			WS bool `toml:"supports_websockets"`
+		} `toml:"model_providers"`
+	}
+	if toml.Unmarshal(bytes.TrimPrefix(b, []byte{239, 187, 191}), &doc) != nil {
+		return false
+	}
+	return doc.Providers[provider].WS
+}
+
 func (s settings) backup() string  { return filepath.Join(s.Data, "original.bak") }
 func (s settings) account() string { return hash([]byte(s.Dir)) }
 func (s settings) apply(key, model string) error {
@@ -271,7 +287,8 @@ func (s settings) restoreSource(a snapshot, old, cur []byte) ([]byte, error) {
 		return nil, conflict
 	}
 	imageKey := managedImageKey(cur)
-	expected, e := configure(old, s.helper(), model, imageKey)
+	ws := managedWebSockets(cur)
+	expected, e := configureWithWebSockets(old, s.helper(), model, imageKey, ws)
 	if e != nil || (hash(expected) != a.After && hash(expected) != a.Pending) {
 		return nil, conflict
 	}
@@ -303,7 +320,7 @@ func (s settings) restoreSource(a snapshot, old, cur []byte) ([]byte, error) {
 		return nil, conflict
 	}
 	restored := bytes.Join([][]byte{before, body[len(after):]}, nil)
-	check, e := configure(restored, s.helper(), model, imageKey)
+	check, e := configureWithWebSockets(restored, s.helper(), model, imageKey, ws)
 	if e != nil || !bytes.Equal(check, cur) {
 		return nil, conflict
 	}
@@ -409,7 +426,7 @@ func (s settings) update(key, model string) error {
 	}
 	var changed bool
 	var written string
-	previousModel, previousKey := readModel(cur), managedImageKey(cur)
+	previousModel, previousKey, previousWS := readModel(cur), managedImageKey(cur), managedWebSockets(cur)
 	if model == "" {
 		model = previousModel
 	}
@@ -420,7 +437,7 @@ func (s settings) update(key, model string) error {
 			return errors.New("未能读取已保存的密钥，请重新填写。")
 		}
 	}
-	if model != previousModel || imageKey != previousKey {
+	if model != previousModel || imageKey != previousKey || !previousWS {
 		if !modelPattern.MatchString(model) {
 			return unsafeConfig
 		}
@@ -428,7 +445,7 @@ func (s settings) update(key, model string) error {
 		if e != nil {
 			return e
 		}
-		prev, e := configure(old, s.helper(), previousModel, previousKey)
+		prev, e := configureWithWebSockets(old, s.helper(), previousModel, previousKey, previousWS)
 		if e != nil {
 			return e
 		}

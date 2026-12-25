@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/zalando/go-keyring"
 	"net/http/httptest"
@@ -238,7 +239,7 @@ func TestImageExtensionLifecycle(t *testing.T) {
 		}
 		p := doc.Providers[provider]
 		headers, _ := p["http_headers"].(map[string]any)
-		if p["requires_openai_auth"] != false || p["experimental_bearer_token"] != want || headers["x-openai-actor-authorization"] != "local-image-extension" || p["auth"] != nil {
+		if p["requires_openai_auth"] != false || p["experimental_bearer_token"] != want || headers["x-openai-actor-authorization"] != "local-image-extension" || p["supports_websockets"] != true || p["auth"] != nil {
 			t.Fatal("生图配置错误")
 		}
 		profile, err := d.Call("profile", "", "", "")
@@ -313,5 +314,60 @@ func TestUpgradeCommandAuth(t *testing.T) {
 	}
 	if _, err := os.Stat(s.config()); !os.IsNotExist(err) {
 		t.Fatal("恢复失败")
+	}
+}
+
+func TestUpgradeWebSocketsFlag(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	s := settings{dir, filepath.Join(dir, "app")}
+	original := []byte("model = \"other\"\n\n[projects.a]\nvalue = 1\n")
+	const key = "synthetic-ws-migration-key"
+	makeLegacy := func() {
+		t.Helper()
+		if err := os.WriteFile(s.config(), original, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(s.Data, 0700); err != nil {
+			t.Fatal(err)
+		}
+		legacy, err := configureWithWebSockets(original, s.helper(), "demo", key, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec, _ := json.Marshal(snapshot{Before: hash(original), After: hash(legacy)})
+		edited := bytes.Replace(legacy, []byte("value = 1"), []byte("value = 2"), 1)
+		if atomic(s.backup(), original, 0600) != nil || atomic(s.state(), rec, 0600) != nil || atomic(s.config(), edited, 0600) != nil {
+			t.Fatal("准备旧版 WS=false 配置失败")
+		}
+		if err := keyring.Set(service, s.account(), key); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// a) 旧版 WS=false 且存在外部独立表编辑时直接恢复应无损还原。
+	makeLegacy()
+	if err := s.restore(); err != nil {
+		t.Fatalf("直接恢复失败: %v", err)
+	}
+	wantRestored := bytes.Replace(original, []byte("value = 1"), []byte("value = 2"), 1)
+	if got, _ := read(s.config()); !bytes.Equal(got, wantRestored) {
+		t.Fatal("直接恢复未保留外部修改")
+	}
+
+	// b) 密钥和模型不变时 update 应自动将 supports_websockets 升级为 true，且仍可无损恢复。
+	makeLegacy()
+	if err := s.update("", "demo"); err != nil {
+		t.Fatalf("升级 WS 开关失败: %v", err)
+	}
+	cur, _ := read(s.config())
+	if !managedWebSockets(cur) || !bytes.Contains(cur, []byte("value = 2")) {
+		t.Fatal("supports_websockets 未升级为 true 或外部修改丢失")
+	}
+	if err := s.restore(); err != nil {
+		t.Fatalf("升级后恢复失败: %v", err)
+	}
+	if got, _ := read(s.config()); !bytes.Equal(got, wantRestored) {
+		t.Fatal("升级后恢复未保留外部修改")
 	}
 }
